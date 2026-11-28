@@ -257,7 +257,7 @@ const defaults=()=>({cats:[
  ['Salud','gas',200,'Necesidad'],['Salidas y entretenimiento','gas',500,'Deseo'],['Ropa y cuidado personal','gas',250,'Deseo'],
  ['Suscripciones','gas',150,'Deseo'],['Regalos','gas',150,'Deseo'],['Ahorro','gas',800,'Ahorro'],['Deudas / préstamos','gas',0,'Ahorro'],['Otros gastos','gas',150,'Deseo']
 ].map(([name,type,budget,group])=>({id:uid(),name,type,budget,group:group||''})),movs:[],rule:{Necesidad:50,Deseo:30,Ahorro:20}});
-function shape(d){d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.rule??={Necesidad:50,Deseo:30,Ahorro:20};return d}
+function shape(d){d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.res??=[];d.resM??={};d.rule??={Necesidad:50,Deseo:30,Ahorro:20};return d}
 function startingData(){let d=null;try{d=JSON.parse(localStorage.getItem(LS.legacy))}catch(e){};return shape(d&&d.cats?d:defaults())}
 
 const now=new Date(); let Y=now.getFullYear(), M=now.getMonth(), view='resumen', planTab='proy', searchQ='';
@@ -329,20 +329,33 @@ function projection(months=6){
     const cardPay=r2(cds.reduce((a,{d})=>a+d.st.filter(s=>ymOf(s.due)===m).reduce((b,s)=>b+s.pending+s.proj,0),0));
     const fixedCash=r2(S.fixed.filter(f=>f.active&&f.type!=='ing'&&f.method!=='Crédito'&&f.start<=m).reduce((a,f)=>a+f.amount,0));
     const goals=r2(S.goals.reduce((a,g)=>a+(g.date>=m?goalMonthly(g):0),0));
-    rows.push({m,inc,cardPay,fixedCash,goals,libre:r2(inc-cardPay-fixedCash-goals)});
+    const res=resTotals(m).tot;
+    rows.push({m,inc,cardPay,fixedCash,goals,res,libre:r2(inc-cardPay-fixedCash-goals-res)});
   }
   // lo que falta en este mes
   const cardRest=r2(cds.reduce((a,{d})=>a+d.st.filter(s=>ymOf(s.due)===cur&&s.due>=T).reduce((b,s)=>b+s.pending,0),0));
   const progRest=r2(S.movs.filter(x=>x.date>T&&ymOf(x.date)===cur&&x.method!=='Crédito'&&cat(x.catId)?.type==='gas').reduce((a,x)=>a+x.amount,0));
   return {rows,cardRest,progRest};
 }
+/* ================== apartados (reservas) ================== */
+function resActive(r,m){return m>=r.start&&(r.repeat?(!r.end||m<=r.end):m===r.start)}
+const resOf=m=>S.res.filter(r=>resActive(r,m));
+function resInfo(r,m){
+  const o=S.resM[r.id+'|'+m]||{}; const weeks=o.weeks??r.weeks, per=o.per??r.per;
+  const amt=r.mode==='mes'?r2(r.unit):r2(r.unit*per*weeks);
+  const spent=r2(S.movs.filter(x=>x.resId===r.id&&ymOf(x.date)===m).reduce((a,x)=>a+x.amount,0));
+  return {o,weeks,per,amt,spent,left:r2(amt-spent),reserved:!!o.reserved,where:o.where||''};
+}
+function resFormula(r,i){return r.mode==='mes'?'Monto fijo al mes':`${q(r.unit)} × ${i.per} ${r.mode==='dia'?(i.per===1?'día':'días'):(i.per===1?'vez':'veces')} por semana × ${i.weeks} semanas`}
+function resTotals(m){const l=resOf(m).map(r=>({r,i:resInfo(r,m)}));const tot=r2(l.reduce((a,x)=>a+x.i.amt,0));const done=r2(l.filter(x=>x.i.reserved).reduce((a,x)=>a+x.i.amt,0));
+  return {l,tot,done,falta:r2(tot-done),spent:r2(l.reduce((a,x)=>a+x.i.spent,0))}}
 function goalMonthly(g){const left=Math.max(0,g.target-g.saved);const n=Math.max(1,ymDiff(ymOf(today()),g.date)+1);return r2(left/n)}
 
 /* ================== render ================== */
 function render(){
   if(!S) return;
-  const showNav=['resumen','movs'].includes(view)||(view==='plan'&&planTab==='anual');
-  $('#mlabel').textContent=(view==='plan')?Y:`${MESES[M]} ${Y}`;
+  const showNav=['resumen','movs'].includes(view)||(view==='plan'&&['anual','apart'].includes(planTab));
+  $('#mlabel').textContent=(view==='plan'&&planTab==='anual')?Y:`${MESES[M]} ${Y}`;
   $('#mnav').classList.toggle('hidden',!showNav);
   $('#fab').classList.toggle('hidden',view==='ajustes');
   $('#ttl').textContent={resumen:'Resumen',movs:'Movimientos',tarjetas:'Tarjetas',plan:'Planear',ajustes:'Ajustes'}[view];
@@ -377,6 +390,11 @@ function vResumen(){
   const ahorroCat=gc.filter(c=>c.group==='Ahorro').reduce((a,c)=>a+(by[c.id]||0),0);
   const bal=ing-gas;
   let h=payAlerts()+backupBanner();
+  { const cur=ymOf(today()), nx=ymAdd(cur,1), vm=ym(Y,M);
+    if(vm===cur&&new Date().getDate()>=20){const N=resTotals(nx);if(N.falta>0)h+=`<div class="alert soon" data-goapart="${nx}"><div class="grow"><small>Prepara para ${ymLabel(nx)}</small><div class="big2">${q(N.falta)}</div><small>por apartar (${N.l.filter(x=>!x.i.reserved).map(x=>esc(x.r.name)).join(', ')})</small></div><button>Ver</button></div>`}
+    const R=resTotals(vm);
+    if(R.l.length) h+=`<div class="sec">Apartados de ${MESES[M]}</div><div class="card" data-goapart="${vm}" id="rescard"><div class="kv" style="padding-top:0"><div><b>${q(R.tot)}</b><small>${R.falta>0?'Falta apartar '+q(R.falta):'Todo apartado ✓'} · gastado ${q(R.spent)}</small></div><button class="minibtn">Ver</button></div>${R.l.map(({r,i})=>resRow(r,i,null)).join('')}</div>`;
+  }
   h+=`<div class="card hero" id="hero"><div class="lbl">Te queda este mes</div><div class="big">${q(bal)}</div>
    <div class="row3"><div><span class="lbl">Ingresos</span><b>${q0(ing)}</b></div><div><span class="lbl">Gastos</span><b>${q0(gas)}</b></div>
    <div><span class="lbl">Presupuesto usado</span><b>${bud?Math.round(gas/bud*100):0}%</b></div><div><span class="lbl">Ahorro del mes</span><b>${q0(ahorroCat)}</b></div></div></div>`;
@@ -397,12 +415,13 @@ function vResumen(){
     <div class="s"><span>${q(real)}</span><span>Meta ${q0(ing*mt/100)}</span></div></div>`}).join('');
   h+=`<div class="hint" style="margin-top:8px">Se calcula sobre lo que realmente te entró este mes.</div></div>`;
   $('#view').innerHTML=h; bindCommon();
+  document.querySelectorAll('[data-goapart]').forEach(e=>e.onclick=()=>{const [y,m]=e.dataset.goapart.split('-').map(Number);Y=y;M=m-1;view='plan';planTab='apart';window.scrollTo(0,0);render()});
 }
 
 function movRow(x){
   const c=cat(x.catId)||{name:'(categoría borrada)',type:'gas'};const inc=c.type==='ing';const T=today();
   const tags=(x.date>T?'<span class="tag">programado</span>':'')+(x.fixedId?'<span class="tag">fijo</span>':'');
-  const sub=[c.name,x.method==='Crédito'&&x.cardId?cardName(card(x.cardId)):x.method].filter(Boolean).map(esc).join(' · ');
+  const rs=x.resId&&S.res.find(r=>r.id===x.resId);const sub=[c.name,x.method==='Crédito'&&x.cardId?cardName(card(x.cardId)):x.method,rs?'🧺 '+rs.name:''].filter(Boolean).map(esc).join(' · ');
   return `<div class="mov" data-id="${x.id}"><div class="ic">${inc?ICON.ing:(x.method==='Crédito'?'💳':(ICON[c.group]||'•'))}</div>
     <div class="t"><b>${esc(x.desc||c.name)}${tags}</b><small>${sub}</small></div>
     <div class="amt ${inc?'in':''}">${inc?'+':'−'}${q(x.amount)}</div></div>`;
@@ -466,24 +485,99 @@ function vTarjetas(){
 
 /* ---------- Planear ---------- */
 function vPlan(){
-  let h=`<div class="seg" style="margin-top:10px">${[['proy','Proyección'],['metas','Metas'],['fijos','Fijos'],['anual','Anual']].map(([k,l])=>`<button data-pt="${k}" class="${planTab===k?'on':''}">${l}</button>`).join('')}</div><div id="pv"></div>`;
+  let h=`<div class="seg" style="margin-top:10px">${[['proy','Futuro'],['apart','Apartados'],['metas','Metas'],['fijos','Fijos'],['anual','Anual']].map(([k,l])=>`<button data-pt="${k}" class="${planTab===k?'on':''}" style="font-size:13px;padding:9px 2px">${l}</button>`).join('')}</div><div id="pv"></div>`;
   $('#view').innerHTML=h;
   document.querySelectorAll('[data-pt]').forEach(b=>b.onclick=()=>{planTab=b.dataset.pt;render()});
-  ({proy:pProy,metas:pMetas,fijos:pFijos,anual:pAnual})[planTab]();
+  ({proy:pProy,apart:pApart,metas:pMetas,fijos:pFijos,anual:pAnual})[planTab]();
 }
 function pProy(){
   const P=projection(6); const inc=P.rows[0]?.inc||0;
-  let h=`<div class="card"><b>¿Cuánto me queda libre los próximos meses?</b><div class="hint" style="margin-top:4px">Ingreso esperado − pagos de tarjeta − gastos fijos − metas de ahorro. De lo libre salen el súper, gasolina, salidas y cualquier ahorro extra.</div></div>`;
+  let h=`<div class="card"><b>¿Cuánto me queda libre los próximos meses?</b><div class="hint" style="margin-top:4px">Ingreso esperado − pagos de tarjeta − gastos fijos − apartados − metas de ahorro. Lo libre es para lo demás o para ahorrar extra.</div></div>`;
   if(P.cardRest||P.progRest) h+=`<div class="alert soon"><div class="grow"><small>Lo que aún falta pagar este mes</small><div class="big2">${q(P.cardRest+P.progRest)}</div><small>${P.cardRest?'Tarjetas '+q(P.cardRest):''}${P.cardRest&&P.progRest?' · ':''}${P.progRest?'Fijos programados '+q(P.progRest):''}</small></div></div>`;
   h+=P.rows.map(r=>`<div class="card proj"><div class="kv"><b style="text-transform:capitalize;font-size:17px">${ymLabel(r.m)}</b><span class="big3 ${r.libre<0?'neg':''}">${q(r.libre)}</span></div>
     <div class="kv"><span>Ingreso esperado</span><b>${q(r.inc)}</b></div>
     ${r.cardPay?`<div class="kv"><span>💳 Pagos de tarjeta</span><b class="neg">−${q(r.cardPay)}</b></div>`:''}
     ${r.fixedCash?`<div class="kv"><span>📌 Gastos fijos</span><b class="neg">−${q(r.fixedCash)}</b></div>`:''}
+    ${r.res?`<div class="kv"><span>🧺 Apartados (almuerzo, gasolina…)</span><b class="neg">−${q(r.res)}</b></div>`:''}
     ${r.goals?`<div class="kv"><span>🎯 Metas de ahorro</span><b class="neg">−${q(r.goals)}</b></div>`:''}
     <div class="bar"><i style="width:${inc?Math.max(0,Math.min(1,r.libre/inc))*100:0}%;background:${r.libre<0?'var(--badbar)':'var(--okbar)'}"></i></div>
     <div class="hint" style="margin-top:6px">${r.libre<0?'⚠️ Ese mes tus compromisos superan lo que esperas ganar.':`Libre: ${inc?Math.round(r.libre/inc*100):0}% de tu ingreso`}</div></div>`).join('');
   if(!inc) h+=`<div class="hint">Pon tus ingresos esperados en Ajustes para que la proyección sea útil.</div>`;
   $('#pv').innerHTML=h;
+}
+function resRow(r,i,m){
+  const p=i.amt?Math.min(i.spent/i.amt,1):0, st=i.spent>i.amt+0.004?'Excedido':(i.amt&&i.spent/i.amt>=.8?'Cuidado':'OK');
+  return `<div class="cat"><div class="l"><span class="n">🧺 ${esc(r.name)}</span><span class="pill ${i.reserved?'Completo':'Cuidado'}">${i.reserved?'Apartado ✓':'Por apartar'}</span></div>
+    <div class="s" style="margin-top:2px"><span>${resFormula(r,i)}</span><b style="color:var(--text)">${q(i.amt)}</b></div>
+    <div class="bar"><i style="width:${p*100}%;background:${barColor(st)}"></i></div>
+    <div class="s"><span>Gastado ${q(i.spent)}${i.reserved&&i.where?' · '+esc(i.where):''}</span><span>${i.left>=0?'Quedan '+q(i.left):'Pasado por '+q(-i.left)}</span></div>
+    ${m?`<div class="btnrow"><button class="btn ${i.reserved?'sec2':''}" data-resm="${r.id}">${i.reserved?'Ajustar este mes':'Ya lo aparté'}</button><button class="btn sec2" data-resedit="${r.id}">Editar</button></div>`:''}</div>`;
+}
+function pApart(){
+  const m=ym(Y,M), T=resTotals(m);
+  let h=`<div class="card hero"><div class="lbl">Para ${ymLabel(m)} necesitas apartar</div><div class="big">${q(T.tot)}</div>
+    <div class="row3"><div><span class="lbl">Ya apartado</span><b>${q0(T.done)}</b></div><div><span class="lbl">Falta apartar</span><b>${q0(T.falta)}</b></div></div></div>`;
+  if(T.l.length) h+=`<div class="card" id="rescard">${T.l.map(({r,i})=>resRow(r,i,m)).join('')}</div>
+     <div class="hint" style="margin:0 4px 10px">Aparta el total al inicio del mes (en tu cuenta de ahorro o en efectivo) y toca "Ya lo aparté". Cuando gastes, al anotar el gasto elige <b>"Sale de un apartado"</b> y verás cuánto te queda.</div>`;
+  else h+=`<div class="card" style="text-align:center"><div style="font-size:40px">🧺</div><p class="hint">Un apartado es dinero que reservas para un gasto del mes: almuerzo (Q35 × 5 días × 4 semanas), gasolina (Q70 × 4 semanas), pasajes… La app calcula el total y te dice cuánto separar.</p></div>`;
+  h+=`<button class="btn" id="addRes">+ Nuevo apartado</button>`;
+  $('#pv').innerHTML=h;
+  $('#addRes').onclick=()=>openRes();
+  document.querySelectorAll('[data-resedit]').forEach(b=>b.onclick=()=>openRes(S.res.find(r=>r.id===b.dataset.resedit)));
+  document.querySelectorAll('[data-resm]').forEach(b=>b.onclick=()=>openResMonth(S.res.find(r=>r.id===b.dataset.resm),m));
+}
+function openRes(r){
+  let mode=r?.mode||'dia', catId=r?.catId||null, repeat=r?r.repeat:true;
+  const keep={n:r?.name||'',u:r?.unit||'',p:r?.per??5,w:r?.weeks??4,s:r?.start||ym(Y,M),e:r?.end||''};
+  const draw=()=>openSheet(`<h3 style="margin:0 0 8px">${r?'Editar apartado':'Nuevo apartado'}</h3>
+    <label class="f">¿Para qué?</label><input class="t" id="rn" placeholder="Ej. Almuerzo, Gasolina, Pasajes" value="${esc(keep.n)}">
+    <label class="f">¿Cómo se calcula?</label><div class="chips">${chipsHTML([['dia','Por día de trabajo'],['semana','Por semana'],['mes','Monto al mes']],mode,'md')}</div>
+    <label class="f">${mode==='dia'?'Monto por día (Q)':mode==='semana'?'Monto por vez (Q)':'Monto al mes (Q)'}</label><input class="t" id="ru" inputmode="decimal" value="${keep.u}" placeholder="${mode==='dia'?'Ej. 35':mode==='semana'?'Ej. 70':'Ej. 500'}">
+    ${mode==='mes'?'':`<div class="grid2"><div><label class="f">${mode==='dia'?'Días por semana':'Veces por semana'}</label><input class="t" id="rp" inputmode="numeric" value="${keep.p}"></div>
+    <div><label class="f">Semanas al mes</label><input class="t" id="rw" inputmode="decimal" value="${keep.w}"></div></div>`}
+    <div class="alert" style="margin:12px 0 0"><div class="grow"><small>Total a apartar cada mes</small><div class="big2" id="rt">Q0.00</div><small id="rf"></small></div></div>
+    <label class="f">Categoría del gasto</label><div class="chips">${chipsHTML(S.cats.filter(c=>c.type==='gas').map(c=>[c.id,c.name]),catId,'c')}</div>
+    <div class="grid2"><div><label class="f">Desde</label><input class="t" type="month" id="rst" value="${keep.s}"></div>
+    <div><label class="f">¿Se repite?</label><div class="chips" style="margin:0">${chipsHTML([['1','Cada mes'],['0','Solo ese mes']],repeat?'1':'0','rr')}</div></div></div>
+    ${repeat?`<label class="f">Hasta (opcional)</label><input class="t" type="month" id="re" value="${keep.e}">`:''}
+    <div class="hint" style="margin-top:6px">Si un mes tiene menos días de trabajo (feriados, vacaciones), lo ajustas solo para ese mes en "Ajustar este mes".</div>
+    <button class="btn" id="ok">${r?'Guardar':'Crear apartado'}</button>${r?'<button class="btn del" id="rm">Eliminar apartado</button>':''}<button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+      const sync=()=>{keep.n=$('#rn').value;keep.u=$('#ru').value;if($('#rp')){keep.p=$('#rp').value;keep.w=$('#rw').value}keep.s=$('#rst').value;if($('#re'))keep.e=$('#re').value};
+      const calc=()=>{sync();const u=num(keep.u),p=num(keep.p),w=num(keep.w);const t=mode==='mes'?u:u*p*w;
+        $('#rt').textContent=q(t);$('#rf').textContent=mode==='mes'?'':`${q(u)} × ${p} × ${w} semanas`};
+      ['#ru','#rp','#rw'].forEach(x=>$(x)&&($(x).oninput=calc)); calc();
+      chipPick(sh,'md',v=>{sync();mode=v;if(mode==='semana'&&+keep.p===5)keep.p=1;if(mode==='dia'&&+keep.p===1)keep.p=5;draw()});
+      chipPick(sh,'c',v=>catId=v); chipPick(sh,'rr',v=>{sync();repeat=v==='1';draw()});
+      $('#cancel').onclick=closeSheet;
+      r&&($('#rm').onclick=()=>{if(confirm('¿Eliminar este apartado? Tus gastos ya anotados se quedan.')){S.res=S.res.filter(x=>x.id!==r.id);S.movs.forEach(x=>{if(x.resId===r.id)delete x.resId});save();closeSheet();render()}});
+      $('#ok').onclick=()=>{sync();
+        const name=keep.n.trim(),unit=num(keep.u),per=Math.round(num(keep.p)),weeks=num(keep.w);
+        if(!name)return toast('¿Para qué es el apartado?');if(!(unit>0))return toast('Escribe el monto');
+        if(mode!=='mes'&&!(per>0&&per<=7))return toast('Días por semana entre 1 y 7');if(mode!=='mes'&&!(weeks>0&&weeks<=6))return toast('Semanas entre 1 y 6');
+        if(!catId)return toast('Elige una categoría');if(!keep.s)return toast('¿Desde qué mes?');
+        const o={name,mode,unit,per:mode==='mes'?1:per,weeks:mode==='mes'?1:weeks,catId,start:keep.s,repeat,end:repeat&&keep.e?keep.e:null};
+        if(r)Object.assign(r,o);else S.res.push({id:uid(),...o});
+        save();closeSheet();planTab='apart';const [y,mm]=keep.s.split('-').map(Number);if(!r){Y=y;M=mm-1}render();toast('🧺 Apartado guardado: '+q(mode==='mes'?unit:unit*per*weeks)+' al mes');
+      };
+    },r?null:'#rn');
+  draw();
+}
+function openResMonth(r,m){
+  const i=resInfo(r,m); let where=i.reserved?(i.where||'Efectivo'):'';
+  openSheet(`<h3 style="margin:0 0 4px">🧺 ${esc(r.name)} · ${ymLabel(m)}</h3><div class="hint">Ajusta solo este mes si trabajas menos días o semanas.</div>
+    ${r.mode==='mes'?'':`<div class="grid2"><div><label class="f">${r.mode==='dia'?'Días por semana':'Veces por semana'}</label><input class="t" id="mp" inputmode="numeric" value="${i.per}"></div>
+    <div><label class="f">Semanas este mes</label><input class="t" id="mw" inputmode="decimal" value="${i.weeks}"></div></div>`}
+    <div class="alert" style="margin:12px 0 0"><div class="grow"><small>A apartar en ${ymLabel(m)}</small><div class="big2" id="mt">${q(i.amt)}</div></div></div>
+    <label class="f">¿Ya lo apartaste? ¿Dónde?</label><div class="chips">${chipsHTML([['','Todavía no'],['Efectivo','En efectivo'],['Cuenta de ahorro','En cuenta de ahorro'],['Otra cuenta','En otra cuenta']],where,'wh')}</div>
+    <button class="btn" id="ok">Guardar</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+    const calc=()=>{if(!$('#mp'))return;$('#mt').textContent=q(r.unit*num($('#mp').value)*num($('#mw').value))};
+    $('#mp')&&($('#mp').oninput=calc);$('#mw')&&($('#mw').oninput=calc);
+    chipPick(sh,'wh',v=>where=v); $('#cancel').onclick=closeSheet;
+    $('#ok').onclick=()=>{const o={...(S.resM[r.id+'|'+m]||{})};
+      if($('#mp')){const p=Math.round(num($('#mp').value)),w=num($('#mw').value);if(!(p>0&&p<=7&&w>0&&w<=6))return toast('Revisa días y semanas');
+        if(p!==r.per)o.per=p;else delete o.per; if(w!==r.weeks)o.weeks=w;else delete o.weeks}
+      o.reserved=!!where;o.where=where;S.resM[r.id+'|'+m]=o;save();closeSheet();render();toast(where?'✓ Apartado en '+where.toLowerCase():'Guardado')};
+  });
 }
 function pMetas(){
   let h=S.goals.map(g=>{const p=g.target?Math.min(g.saved/g.target,1):0;const done=g.saved>=g.target;const n=Math.max(1,ymDiff(ymOf(today()),g.date)+1);
@@ -593,7 +687,7 @@ function chipPick(sh,attr,cb){sh.querySelectorAll(`[data-${attr}]`).forEach(b=>b
 
 /* ---------- agregar / editar movimiento ---------- */
 function openAdd(edit){
-  let type=edit?(cat(edit.catId)?.type||'gas'):'gas', catId=edit?.catId||null, method=edit?.method||'Efectivo', cardId=edit?.cardId||S.cards[0]?.id||null, nC=1;
+  let resId=edit?.resId||null, type=edit?(cat(edit.catId)?.type||'gas'):'gas', catId=edit?.catId||null, method=edit?.method||'Efectivo', cardId=edit?.cardId||S.cards[0]?.id||null, nC=1;
   const td=new Date(); const def=(Y===td.getFullYear()&&M===td.getMonth())?today():isoOf(Y,M,1);
   const keep={a:edit?edit.amount:'',d:edit?(edit.base||edit.desc):'',f:edit?.date||def};
   const draw=()=>{
@@ -602,6 +696,8 @@ function openAdd(edit){
       <div class="hint" id="cuotaInfo"></div>`}`:`<div class="hint">Primero registra tu tarjeta en la pestaña Tarjetas.</div>`):'';
     openSheet(`<div class="seg"><button data-t="gas" class="${type==='gas'?'on':''}">Gasto</button><button data-t="ing" class="${type==='ing'?'on':''}">Ingreso</button></div>
     <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" placeholder="0.00" value="${keep.a}"></div>
+    ${(()=>{if(type!=='gas')return'';const rl=resOf(ymOf(keep.f||today()));if(!rl.length)return'';
+      return `<label class="f">¿Sale de un apartado?</label><div class="chips">${chipsHTML([['','No'],...rl.map(r=>[r.id,'🧺 '+r.name])],resId||'','rs')}</div>`})()}
     <label class="f">Categoría</label><div class="chips">${chipsHTML(S.cats.filter(c=>c.type===type).map(c=>[c.id,c.name]),catId,'c')}</div>
     <label class="f">Descripción (opcional)</label><input class="t" id="desc" placeholder="Ej. súper de la semana" value="${esc(keep.d)}">
     <label class="f">Fecha</label><input class="t" type="date" id="date" value="${keep.f}">
@@ -617,6 +713,8 @@ function openAdd(edit){
         e.innerHTML=nC>1?`${nC} cuotas de <b>${q(a/nC)}</b>. La primera se carga en el corte del ${dLabel(cut)} y se paga el ${dLabel(dueOf(c,cut))}.`:`Entra en el corte del ${dLabel(cut)} → se paga el <b>${dLabel(dueOf(c,cut))}</b>.`};
       sh.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{sync();type=b.dataset.t;catId=null;if(type==='ing'&&method==='Crédito')method='Transferencia';draw()});
       chipPick(sh,'c',v=>catId=v);
+      chipPick(sh,'rs',v=>{sync();resId=v||null;const r=S.res.find(x=>x.id===resId);if(r)catId=r.catId;draw()});
+      $('#date').addEventListener('change',()=>{if(type==='gas'){const before=resOf(ymOf(keep.f||today())).length;sync();if(resOf(ymOf(keep.f)).length!==before)draw()}});
       chipPick(sh,'m',v=>{sync();method=v;draw()});
       chipPick(sh,'cd',v=>{cardId=v;info()});
       chipPick(sh,'nc',v=>{nC=+v;info()});
@@ -633,14 +731,15 @@ function openAdd(edit){
         const date=$('#date').value; if(!date) return toast('Elige una fecha');
         if(method==='Crédito'&&!card(cardId)) return toast('Registra o elige una tarjeta');
         const desc=$('#desc').value.trim(); const cid=method==='Crédito'?cardId:null;
-        if(edit){let nd=desc;if(edit.g){nd=edit.desc;if(desc&&desc!==edit.base){nd=edit.desc.replace(edit.base,desc);edit.base=desc}}Object.assign(edit,{date,desc:nd,catId,amount,method,cardId:cid})}
+        if(edit){let nd=desc;if(edit.g){nd=edit.desc;if(desc&&desc!==edit.base){nd=edit.desc.replace(edit.base,desc);edit.base=desc}}Object.assign(edit,{date,desc:nd,catId,amount,method,cardId:cid,resId:type==='gas'?resId:null})}
         else if(method==='Crédito'&&nC>1){
           const c=card(cid), g=uid(), base=desc||cat(catId).name; let cut=nextCutOnOrAfter(c,date); const each=r2(Math.floor(amount/nC*100)/100);
           for(let i=0;i<nC;i++){const a=i===nC-1?r2(amount-each*(nC-1)):each;
             S.movs.push({id:uid(),date:cut,desc:`${base} (cuota ${i+1}/${nC})`,base,catId,amount:a,method,cardId:cid,g});
             cut=nextCutAfter(c,cut)}
-        }else S.movs.push({id:uid(),date,desc,catId,amount,method,cardId:cid});
-        save(); const [y,m]=date.split('-'); if(!(method==='Crédito'&&nC>1)){Y=+y;M=+m-1} closeSheet(); render(); checkAlert(catId,date,method,cid,nC);
+        }else S.movs.push({id:uid(),date,desc:desc||(resId?S.res.find(r=>r.id===resId)?.name:''),catId,amount,method,cardId:cid,resId:type==='gas'?resId:null});
+        save(); const [y,m]=date.split('-'); if(!(method==='Crédito'&&nC>1)){Y=+y;M=+m-1} closeSheet(); render(); if(resId&&type==='gas'&&nC<=1){const r=S.res.find(x=>x.id===resId);if(r){const i=resInfo(r,ymOf(date));return toast(i.left>=0?`🧺 Te quedan ${q(i.left)} de ${r.name} este mes`:`⚠️ Te pasaste ${q(-i.left)} en ${r.name}`)}}
+        checkAlert(catId,date,method,cid,nC);
       };
     },edit?null:'#amt');
   };
@@ -883,7 +982,7 @@ const STEPS=[
  {el:'#mnav',t:'Cambia de mes',p:'Usa las flechas para ver otros meses.'},
  {el:'nav button[data-v="movs"]',t:'Movimientos',p:'Todo lo que anotaste, con buscador. Toca uno para corregirlo o borrarlo.'},
  {el:'nav button[data-v="tarjetas"]',t:'Tarjetas de crédito',p:'Registra tu tarjeta con su día de corte y de pago, tus cuotas y tus pagos. Te digo cuánto pagar, cuándo, y cuánto crédito te queda. También puedes poner el recordatorio en tu Calendario.'},
- {el:'nav button[data-v="plan"]',t:'Planear',p:'Proyección de los próximos 6 meses (cuánto te queda libre después de tarjetas, fijos y metas), metas de ahorro, gastos fijos automáticos y resumen anual.'},
+ {el:'nav button[data-v="plan"]',t:'Planear',p:'Apartados (almuerzo, gasolina: cuánto reservar cada mes), proyección de los próximos 6 meses, metas de ahorro, gastos fijos automáticos y resumen anual.'},
  {el:'nav button[data-v="ajustes"]',t:'Ajustes: empieza aquí',p:'Pon tus montos por categoría (los actuales son de ejemplo), cambia tu PIN y haz copias de seguridad.'},
  {el:'#lockNow',t:'Bloqueo rápido',p:'Con este candado bloqueas la app al instante. También se bloquea sola si la dejas en segundo plano.'},
  {t:'Tus datos, protegidos 🔒',p:'Todo se guarda cifrado solo en tu teléfono. Para terminar, crea un PIN de 6 dígitos.',last:true}
@@ -918,7 +1017,7 @@ window.addEventListener('resize',()=>{if(!$('#tour').classList.contains('hidden'
 $('#sbg').onclick=closeSheet;
 $('#fab').onclick=()=>openAdd();
 $('#lockNow').onclick=lockApp;
-const navMove=k=>{if(view==='plan')Y+=k;else{M+=k;if(M<0){M=11;Y--}if(M>11){M=0;Y++}}render()};
+const navMove=k=>{if(view==='plan'&&planTab==='anual')Y+=k;else{M+=k;if(M<0){M=11;Y--}if(M>11){M=0;Y++}}render()};
 $('#prev').onclick=()=>navMove(-1); $('#next').onclick=()=>navMove(1);
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;window.scrollTo(0,0);render()});
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
