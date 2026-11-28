@@ -330,6 +330,7 @@ function cardData(c){
   for(let k=first;k<=last;){st.push({cut:k,prev:prevCutOf(c,k),due:dueOf(c,k),real:0,proj:0,items:[]});const [y,m]=k.split('-').map(Number);k=cutOf(c,y,m)}
   const find=d=>st.find(s=>d>s.prev&&d<=s.cut);
   movs.forEach(x=>{const s=find(x.date);if(s){s.real+=x.amount;s.items.push(x)}});
+  S.movs.filter(x=>x.pend&&x.cardId===c.id&&x.method==='Crédito').forEach(x=>{const s=find(x.date);if(s)s.proj+=x.amount});
   if(c.initCycle>0&&c.initCycleCut){const s=st.find(s=>s.cut===c.initCycleCut);if(s)s.real+=c.initCycle}
   S.fixed.filter(f=>f.active&&f.method==='Crédito'&&f.cardId===c.id).forEach(f=>{
     for(let k=0;k<=8;k++){const m=ymAdd(ymOf(T),k);if(m<f.start||S.fixedGen[f.id+'|'+m])continue;const s=find(fixedDate(f,m));if(s)s.proj+=f.amount}});
@@ -460,23 +461,45 @@ function movRow(x){
     <div class="t"><b>${esc(x.desc||c.name)}${tags}</b><small>${sub}</small></div>
     <div class="amt ${inc?'in':''}">${inc?'+':'−'}${q(x.amount)}</div></div>`;
 }
+function payRow(p){
+  return `<div class="mov" data-pay="${p.id}"><div class="ic">💳</div><div class="t"><b>Pago de ${esc(cardName(card(p.cardId)))}</b><small>🏦 Desde tu cuenta · tarjeta</small></div><div class="amt">−${q(p.amount)}</div></div>`;
+}
+const feedRow=x=>x._pay?payRow(x):movRow(x);
+const paysAsFeed=list=>list.map(p=>({...p,_pay:true,desc:'Pago de tarjeta '+cardName(card(p.cardId))}));
+function openPayItem(id){
+  const p=S.pays.find(x=>x.id===id); if(!p) return;
+  openSheet(`<h3 style="margin:0 0 4px">💳 Pago de ${esc(cardName(card(p.cardId)))}</h3><div class="hint">${dLabel(p.date)} · salió de tu cuenta</div>
+    <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" value="${p.amount}"></div>
+    <label class="f">Fecha</label><input class="t" type="date" id="date" value="${p.date}">
+    <button class="btn" id="ok">Guardar cambios</button><button class="btn del" id="rm">Borrar este pago</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+    $('#cancel').onclick=closeSheet;
+    $('#ok').onclick=()=>{const a=num($('#amt').value);if(!(a>0))return toast('Escribe el monto');p.amount=a;p.date=$('#date').value||p.date;save();closeSheet();render();toast('Guardado')};
+    $('#rm').onclick=()=>{if(!confirm('¿Borrar este pago? Volverá a aparecer como pendiente si aún se debe.'))return;S.pays=S.pays.filter(x=>x.id!==p.id);save();closeSheet();render();toast('Pago borrado')};
+  });
+}
+function bindFeed(){
+  document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(m=>m.id===e.dataset.id)));
+  document.querySelectorAll('.mov[data-pay]').forEach(e=>e.onclick=()=>openPayItem(e.dataset.pay));
+}
 function vMovs(){
   const qq=searchQ.trim().toLowerCase();
-  let ms=qq?S.movs.filter(x=>(x.desc+' '+(cat(x.catId)?.name||'')+' '+(x.method||'')+' '+(x.cardId?cardName(card(x.cardId)):'')).toLowerCase().includes(qq)):movsOf(Y,M);
+  const allPays=paysAsFeed(S.pays);
+  let ms=qq?[...S.movs.filter(x=>(x.desc+' '+(cat(x.catId)?.name||'')+' '+(x.method||'')+' '+(x.cardId?cardName(card(x.cardId)):'')).toLowerCase().includes(qq)),...allPays.filter(p=>p.desc.toLowerCase().includes(qq))]
+    :[...movsOf(Y,M),...allPays.filter(p=>p.date.startsWith(ym(Y,M)))];
   ms=ms.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,300);
   if(!$('#sq')){$('#view').innerHTML=`<button class="back" id="backHome">‹ Inicio</button><input class="search" id="sq" type="search" placeholder="🔍 Buscar en todos los meses" value="${esc(searchQ)}"><div id="ml"></div>`;
     $('#sq').oninput=e=>{searchQ=e.target.value;vMovs()};$('#backHome').onclick=()=>{view='inicio';render()}}
   let h='';
-  if(qq) h+=`<div class="hint" style="margin:8px 4px 0">${ms.length} resultado(s) · total ${q(ms.reduce((a,x)=>a+(cat(x.catId)?.type==='ing'?0:x.amount),0))} en gastos</div>`;
+  if(qq) h+=`<div class="hint" style="margin:8px 4px 0">${ms.length} resultado(s) · total ${q(ms.reduce((a,x)=>a+(x._pay||cat(x.catId)?.type==='ing'?0:x.amount),0))} en gastos</div>`;
   if(!ms.length) h+=`<div class="empty">${qq?'Nada coincide con tu búsqueda.':'Aún no hay movimientos este mes.<br>Toca <b>+</b> para agregar uno.'}</div>`;
   let last='';
   ms.forEach(x=>{
     if(x.date!==last){if(last)h+='</div>';last=x.date;const d=new Date(x.date+'T12:00');
       h+=`<div class="day">${d.toLocaleDateString('es-GT',{weekday:'long',day:'numeric',month:'long',year:qq?'numeric':undefined})}</div><div class="card" style="padding:4px 16px;margin-top:6px">`}
-    h+=movRow(x)});
+    h+=feedRow(x)});
   if(ms.length) h+='</div>';
   $('#ml').innerHTML=h;
-  document.querySelectorAll('.mov').forEach(e=>e.onclick=()=>openAdd(S.movs.find(m=>m.id===e.dataset.id)));
+  bindFeed();
 }
 
 /* ---------- Inicio: dinero real, pendientes y atajos ---------- */
@@ -552,8 +575,8 @@ function vInicio(){
   if(new Date().getDate()>=20){const nx=ymAdd(ymOf(T),1);const N=resTotals(nx);if(N.falta>0)h+=`<div class="alert soon" data-goapart="${nx}"><div class="grow"><small>Prepara para ${ymLabel(nx)}</small><div class="big2">${q(N.falta)}</div><small>por apartar (${N.l.filter(x=>!x.i.reserved).map(x=>esc(x.r.name)).join(', ')})</small></div><button>Ver</button></div>`}
   h+=backupBanner();
   // ultimos movimientos
-  const last=S.movs.filter(x=>!x.pend&&x.date<=T).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,5);
-  h+=`<div class="sec">Últimos movimientos</div><div class="card" style="padding:4px 16px">${last.map(movRow).join('')||'<div class="empty" style="padding:14px">Aún no hay movimientos.</div>'}</div>
+  const last=[...S.movs.filter(x=>!x.pend&&x.date<=T),...paysAsFeed(S.pays.filter(p=>p.date<=T))].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,5);
+  h+=`<div class="sec">Últimos movimientos</div><div class="card" style="padding:4px 16px">${last.map(feedRow).join('')||'<div class="empty" style="padding:14px">Aún no hay movimientos.</div>'}</div>
     <button class="btn sec2" id="allMovs">Ver todos los movimientos</button>`;
   $('#view').innerHTML=h; bindCommon();
   $('#sbok')&&($('#sbok').onclick=()=>{const v=num($('#sbv').value);S.bal={start:T};S.adj=[{date:T,amount:v}];save();render();toast('✓ Saldo guardado')});
@@ -569,7 +592,7 @@ function vInicio(){
     b.onclick=()=>{if(long){long=false;return}quickTap(qi)}});
   $('#addQuick').onclick=()=>openQuick();
   $('#allMovs').onclick=()=>{view='movs';const d=new Date();Y=d.getFullYear();M=d.getMonth();window.scrollTo(0,0);render()};
-  document.querySelectorAll('.mov').forEach(e=>e.onclick=()=>openAdd(S.movs.find(m=>m.id===e.dataset.id)));
+  bindFeed();
   document.querySelectorAll('[data-goapart]').forEach(e=>e.onclick=()=>{const [y,m]=e.dataset.goapart.split('-').map(Number);Y=y;M=m-1;view='plan';planTab='apart';render()});
 }
 function openAdjust(){
