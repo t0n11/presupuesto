@@ -482,12 +482,11 @@ function vResumen(){
     :`<div class="hint">Aquí aparecen solos los botones de gasto rápido que creas en Inicio.</div>`;
   h+=`<div class="hint" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para cambiar su monto o cada cuánto lo gastas.</div></div>`;
   h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card">`+(B.fx.length?B.fx.map(o=>`<div class="kv" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
-      <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Los pagos que marcas "🔁 Cada mes" aparecen aquí.</div>')+`<button class="btn sec2" id="addFx2">+ Pago fijo mensual</button></div>`;
+      <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Aquí aparecen solos tus pendientes mensuales 🔁.</div>')+`<div class="hint" style="margin-top:10px">Son los mismos pendientes 🔁 de Inicio y de Planear → Fijos. Se crean en Inicio con "+ Pendiente → 🔁 Cada mes". Toca uno para cambiar su monto o pausarlo.</div></div>`;
   if(B.cu.length) h+=`<div class="sec">💳 Cuotas de tarjeta</div><div class="card">`+B.cu.map(o=>`<div class="kv"><div><b>${esc(o.x.base||o.x.desc)}</b><small>Se carga el ${dLabel(o.x.date)} · ${esc(cardName(card(o.x.cardId)))}</small></div><b>${q(o.plan)}</b></div>`).join('')+`</div>`;
   h+=`<div class="sec">❓ No planeado</div><div class="card"><div class="kv" style="padding-top:0"><div><b>${q(B.npT)}</b><small>Lo que gastaste fuera del plan (sin límite)</small></div></div>`+
     B.np.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`<div class="kv mov" data-id="${x.id}" style="padding:8px 0"><div><span>${esc(x.desc||cat(x.catId)?.name)}</span><small>${dLabel(x.date)} · ${payLabel(x)}</small></div><span>${q(x.amount)}</span></div>`).join('')+`</div>`;
   $('#view').innerHTML=h;
-  $('#addFx2').onclick=()=>openFixed();
   document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>openQuick(S.quick.find(x=>x.id===e.dataset.qe)));
   document.querySelectorAll('[data-fx]').forEach(e=>e.onclick=()=>openFixed(S.fixed.find(f=>f.id===e.dataset.fx)));
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
@@ -835,10 +834,9 @@ function pFijos(){
   const tot=S.fixed.filter(f=>f.active&&f.type!=='ing').reduce((a,f)=>a+f.amount,0);
   let h=`<div class="card"><b>Gastos fijos automáticos</b><div class="hint" style="margin-top:4px">Cada mes aparecen solos en tus Pendientes del Inicio, listos para tocar ✓ Pagado (alquiler, internet, universidad, SAT, suscripciones…). Si un mes cambia el monto, solo edita ese movimiento.</div>
     ${S.fixed.length?`<div class="kv" style="margin-top:6px"><span>Total fijo al mes</span><b>${q(tot)}</b></div>`:''}</div>`;
-  h+=S.fixed.length?`<div class="card">`+S.fixed.map(f=>`<div class="kv" data-fx="${f.id}"><div><b>${esc(f.desc)}${f.active?'':' <span class="tag">pausado</span>'}</b><small>Día ${f.day} · ${esc(cat(f.catId)?.name||'')} · ${f.method==='Crédito'?esc(cardName(card(f.cardId))):esc(f.method)}</small></div><b class="${f.type==='ing'?'in':''}">${q(f.amount)}</b></div>`).join('')+`</div>`:'';
-  h+=`<button class="btn" id="addFx">+ Agregar gasto fijo</button>`;
+  h+=S.fixed.length?`<div class="card">`+S.fixed.map(f=>`<div class="kv" data-fx="${f.id}"><div><b>${esc(f.desc)}${f.active?'':' <span class="tag">pausado</span>'}</b><small>Día ${f.day} · ${esc(cat(f.catId)?.name||'')} · ${f.method==='Crédito'?'💳 '+esc(cardName(card(f.cardId))):f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div><b class="${f.type==='ing'?'in':''}">${q(f.amount)}</b></div>`).join('')+`</div>`:'';
+  h+=`<div class="hint" style="margin:6px 4px">Para agregar uno nuevo: en <b>Inicio</b> toca <b>+ Pendiente</b> y elige <b>🔁 Cada mes</b>. Aquí puedes editarlos, pausarlos o eliminarlos.</div>`;
   $('#pv').innerHTML=h;
-  $('#addFx').onclick=()=>openFixed();
   document.querySelectorAll('[data-fx]').forEach(e=>e.onclick=()=>openFixed(S.fixed.find(f=>f.id===e.dataset.fx)));
 }
 function pAnual(){
