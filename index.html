@@ -708,6 +708,7 @@ function vTarjetas(){
       `<button class="btn sec2" data-addcuotas="${c.id}">+ Agregar cuotas que ya tengo</button></div>`;
     const ps=S.pays.filter(p=>p.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     if(ps.length) h+=`<div class="sec">Pagos realizados</div><div class="card">`+ps.map(p=>`<div class="kv"><div><b>${q(p.amount)}</b><small>${dLabel(p.date)}</small></div><button class="minibtn" data-delpay="${p.id}">Borrar</button></div>`).join('')+`</div>`;
+    h+=`<button class="btn" data-abono="${c.id}" style="margin-top:4px">💵 Abonar a la tarjeta</button>`;
     h+=`<div class="btnrow"><button class="btn sec2" data-cal="${c.id}">📅 Recordatorio</button><button class="btn sec2" data-editcard="${c.id}">Editar tarjeta</button></div>`;
   });
   h+=`<button class="btn sec2" id="addCard" style="margin-top:22px">+ Agregar otra tarjeta</button>
@@ -716,6 +717,7 @@ function vTarjetas(){
   $('#addCard').onclick=()=>openCard();
   document.querySelectorAll('[data-editcard]').forEach(b=>b.onclick=()=>openCard(card(b.dataset.editcard)));
   document.querySelectorAll('[data-addcuotas]').forEach(b=>b.onclick=()=>openCuotas(card(b.dataset.addcuotas)));
+  document.querySelectorAll('[data-abono]').forEach(b=>b.onclick=()=>openPay(card(b.dataset.abono),true));
   document.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>calendarCard(card(b.dataset.cal)));
   document.querySelectorAll('[data-delpay]').forEach(b=>b.onclick=()=>{if(confirm('¿Borrar este pago?')){S.pays=S.pays.filter(p=>p.id!==b.dataset.delpay);save();render()}});
 }
@@ -1061,17 +1063,27 @@ function openCuotas(c){
     };
   },'#qd');
 }
-function openPay(c){
-  const d=cardData(c); const sug=d.next?d.next.pending:0;
-  openSheet(`<h3 style="margin:0 0 4px">Registrar pago</h3><div class="hint">${esc(cardName(c))}${d.next?` · pendiente ${q(d.next.pending)} (vence ${dLabel(d.next.due)})`:''}</div>
-    <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" value="${sug||''}" placeholder="0.00"></div>
-    <label class="f">Fecha del pago</label><input class="t" type="date" id="date" value="${today()}">
-    <div class="hint" style="margin-top:6px">Si pagas menos del total, el resto queda pendiente y te lo seguiré recordando.</div>
-    <button class="btn" id="ok">Registrar pago</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+function openPay(c,abono){
+  const d=cardData(c), T=today();
+  const opts=[];
+  if(d.next) opts.push(['Pago pendiente (vence '+dLabel(d.next.due)+')',d.next.pending]);
+  if(d.open&&d.open.pending>0) opts.push(['Ciclo actual (hasta el corte del '+dLabel(d.open.cut)+')',r2((d.next?d.next.pending:0)+d.open.pending)]);
+  if(d.owed>0) opts.push(['Todo el saldo (incluye cuotas futuras)',d.owed]);
+  const sug=abono?'':(d.next?d.next.pending:'');
+  openSheet(`<h3 style="margin:0 0 4px">${abono?'Abonar a la tarjeta':'Registrar pago'}</h3><div class="hint">${esc(cardName(c))} · debes ${q(d.owed)} · disponible ${q(d.avail)}</div>
+    <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" value="${sug}" placeholder="0.00"></div>
+    ${opts.length?`<div class="chips">${opts.map(([l,v],k)=>`<button class="chip" data-op="${v}">${esc(l)}: ${q(v)}</button>`).join('')}</div>`:''}
+    <label class="f">Fecha</label><input class="t" type="date" id="date" value="${T}">
+    <div class="alert" style="margin:12px 0 0"><div class="grow"><small>Al guardarlo</small><div class="hint" id="pv" style="color:var(--text)"></div></div></div>
+    <button class="btn" id="ok">${abono?'Abonar':'Registrar pago'}</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+    const prev=()=>{const a=num($('#amt').value);$('#pv').innerHTML=a>0?`🏦 Tu cuenta baja ${q(a)} ("Tengo ahora")<br>💳 Tu deuda baja a ${q(Math.max(0,d.owed-a))} y tu disponible sube a ${q(d.avail+Math.min(a,d.owed))}<br>Se aplica primero a lo más antiguo que debes.`:'Escribe cuánto vas a abonar.'};
+    $('#amt').oninput=prev; prev();
+    sh.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>{$('#amt').value=b.dataset.op;prev()});
     $('#cancel').onclick=closeSheet;
     $('#ok').onclick=()=>{const a=num($('#amt').value);if(!(a>0))return toast('Escribe el monto');
-      S.pays.push({id:uid(),cardId:c.id,date:$('#date').value||today(),amount:a});save();closeSheet();render();const pd=$('#date')?.value;toast(`✓ Pago registrado: se descontó de tu dinero disponible`)};
-  });
+      if(a>d.owed+0.004&&!confirm(`Estás abonando ${q(a)} pero solo debes ${q(d.owed)}. El extra queda a tu favor. ¿Continuar?`))return;
+      S.pays.push({id:uid(),cardId:c.id,date:$('#date').value||T,amount:a});save();closeSheet();render();toast(`✓ Abono de ${q(a)} registrado`)};
+  },abono?'#amt':null);
 }
 
 /* ---------- fijos ---------- */
