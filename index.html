@@ -169,7 +169,7 @@ td{padding:8px 2px;border-bottom:1px solid var(--line)}td:last-child{text-align:
 .qb b{color:var(--accent);font-size:15px}
 .qb.add{border:1.5px dashed var(--line);background:none;color:var(--muted)}
 .qb:active{transform:scale(.96)}
-.qb{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.qb{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .pend{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
 .pend:last-child{border-bottom:0}
 .pend .t{flex:1;min-width:0}.pend .t b{display:block;font-weight:600;overflow-wrap:anywhere}.pend .t small{color:var(--muted)}
@@ -400,11 +400,11 @@ function qInfo(qi,m){
 }
 function budget(m){
   const T=today();
-  const qs=S.quick.filter(x=>(x.freq||'libre')!=='libre').map(qi=>({qi,i:qInfo(qi,m)}));
+  const qs=S.quick.map(qi=>({qi,i:qInfo(qi,m)}));
   const fx=S.fixed.filter(f=>f.active&&f.type!=='ing'&&f.start<=m).map(f=>{const mv=S.movs.find(x=>x.fixedId===f.id&&ymOf(x.date)===m);
     const paid=mv&&!mv.pend?mv.amount:0;return {f,plan:mv?mv.amount:f.amount,paid:r2(paid),done:!!(mv&&!mv.pend)}});
   const cu=S.movs.filter(x=>x.g&&ymOf(x.date)===m).map(x=>({x,plan:x.amount,paid:x.date<=T?x.amount:0,done:x.date<=T}));
-  const np=S.movs.filter(x=>!x.pend&&ymOf(x.date)===m&&!x.fixedId&&!x.qid&&!x.g&&cat(x.catId)?.type==='gas');
+  const np=S.movs.filter(x=>!x.pend&&ymOf(x.date)===m&&!x.fixedId&&!(x.qid&&S.quick.some(z=>z.id===x.qid))&&!x.g&&cat(x.catId)?.type==='gas');
   const npT=r2(np.reduce((a,x)=>a+x.amount,0));
   const plan=r2(qs.reduce((a,o)=>a+o.i.plan,0)+fx.reduce((a,o)=>a+o.plan,0)+cu.reduce((a,o)=>a+o.plan,0));
   const spent=r2(qs.reduce((a,o)=>a+o.i.spent,0)+fx.reduce((a,o)=>a+o.paid,0)+cu.reduce((a,o)=>a+o.paid,0)+npT);
@@ -468,22 +468,26 @@ function vResumen(){
     <div class="row3" style="margin-top:10px"><div><span class="lbl">Gastado</span><b>${q(B.spent)}</b></div><div><span class="lbl">${over?'Te pasaste':'Me queda para gastar'}</span><b>${q(Math.abs(B.left))}</b></div></div>
     ${B.inc?`<div class="lbl" style="margin-top:10px">Ingreso esperado ${q0(B.inc)} → si cumples el plan te sobran <b>${q0(B.inc-B.plan)}</b></div>`:''}</div>`;
   h+=`<div class="sec">🍽 Día a día (tus botones)</div><div class="card" id="catcard">`;
-  h+=B.qs.length?B.qs.map(({qi,i})=>{const p=i.plan?Math.min(i.spent/i.plan,1):0;const st=i.spent>i.plan+0.004?'Excedido':(i.plan&&i.spent/i.plan>=.8?'Cuidado':'OK');
+  h+=B.qs.length?B.qs.map(({qi,i})=>{
+    if(!qi.freq) return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(qi.amount)}</b></div>
+      <div class="alert soon" style="margin:8px 0 0;padding:10px 12px"><div class="grow"><b>Falta un dato</b><div class="hint">Indica cada cuánto lo gastas para sumarlo al presupuesto.</div></div><button>Configurar</button></div></div>`;
+    if(qi.freq==='libre') return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(i.spent)}</b></div><div class="s"><span>Sin presupuesto (solo botón)</span><span>${i.times?i.times+' '+(i.times===1?'vez':'veces'):''}</span></div></div>`;
+    const p=i.plan?Math.min(i.spent/i.plan,1):0;const st=i.spent>i.plan+0.004?'Excedido':(i.plan&&i.spent/i.plan>=.8?'Cuidado':'OK');
     const tip=i.restN&&i.left>0?`Puedes gastar ~${q(i.perRest)} cada vez (${i.restN} restante${i.restN===1?'':'s'})`:(i.left<0?`Te pasaste ${q(-i.left)}`:'');
     return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(i.plan)}</b></div>
       <div class="s" style="margin-top:2px"><span>${qFormula(qi,m)}</span><span class="pill ${st}">${st}</span></div>
       <div class="bar"><i style="width:${p*100}%;background:${barColor(st)}"></i></div>
       <div class="s"><span>Gastado ${q(i.spent)}${i.times?` (${i.times} ${i.times===1?'vez':'veces'})`:''}</span><span>${i.left>=0?'Quedan '+q(i.left):''}</span></div>
       ${tip?`<div class="hint" style="margin-top:4px">${tip}</div>`:''}</div>`}).join('')
-    :`<div class="hint">Crea botones de gasto rápido (almuerzo, gasolina…) e indica cada cuánto los usas. Se suman solos aquí.</div>`;
-  h+=`<button class="btn sec2" id="addQ">+ Botón de gasto rápido</button></div>`;
+    :`<div class="hint">Aquí aparecen solos los botones de gasto rápido que creas en Inicio.</div>`;
+  h+=`<div class="hint" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para cambiar su monto o cada cuánto lo gastas.</div></div>`;
   h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card">`+(B.fx.length?B.fx.map(o=>`<div class="kv" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
       <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Los pagos que marcas "🔁 Cada mes" aparecen aquí.</div>')+`<button class="btn sec2" id="addFx2">+ Pago fijo mensual</button></div>`;
   if(B.cu.length) h+=`<div class="sec">💳 Cuotas de tarjeta</div><div class="card">`+B.cu.map(o=>`<div class="kv"><div><b>${esc(o.x.base||o.x.desc)}</b><small>Se carga el ${dLabel(o.x.date)} · ${esc(cardName(card(o.x.cardId)))}</small></div><b>${q(o.plan)}</b></div>`).join('')+`</div>`;
   h+=`<div class="sec">❓ No planeado</div><div class="card"><div class="kv" style="padding-top:0"><div><b>${q(B.npT)}</b><small>Lo que gastaste fuera del plan (sin límite)</small></div></div>`+
     B.np.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`<div class="kv mov" data-id="${x.id}" style="padding:8px 0"><div><span>${esc(x.desc||cat(x.catId)?.name)}</span><small>${dLabel(x.date)} · ${payLabel(x)}</small></div><span>${q(x.amount)}</span></div>`).join('')+`</div>`;
   $('#view').innerHTML=h;
-  $('#addQ').onclick=()=>openQuick(); $('#addFx2').onclick=()=>openFixed();
+  $('#addFx2').onclick=()=>openFixed();
   document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>openQuick(S.quick.find(x=>x.id===e.dataset.qe)));
   document.querySelectorAll('[data-fx]').forEach(e=>e.onclick=()=>openFixed(S.fixed.find(f=>f.id===e.dataset.fx)));
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
@@ -573,9 +577,10 @@ function quickTap(qi){
   const m0=ymOf(today()), i=qInfo(qi,m0); let pk=payKey(qi.method,qi.cardId); if(pk.startsWith('card:')&&!card(pk.slice(5)))pk='Débito';
   const info=(qi.freq||'libre')!=='libre'?`<div class="alert" style="margin:10px 0 0"><div class="grow"><small>Presupuesto de ${esc(qi.name)} en ${MESES[+m0.slice(5)-1]}</small>
       <div class="big2">${i.left>=0?'Quedan '+q(i.left):'Te pasaste '+q(-i.left)}</div><small>Llevas ${q(i.spent)} de ${q(i.plan)}${i.restN?` · ~${q(i.perRest)} por vez en los ${i.restN} que faltan`:''}</small></div></div>`:'';
+  const warn=qi.freq?'':`<div class="alert soon" style="margin:10px 0 0"><div class="grow"><small>Este botón aún no suma a tu presupuesto. Toca "Editar este botón" e indica cada cuánto lo gastas.</small></div></div>`;
   openSheet(`<h3 style="margin:0 0 2px">${esc(qi.name)}</h3><div class="hint">¿Cuánto te costó hoy?</div>
     <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" value="${qi.amount}"></div>
-    <label class="f">Pagado con</label><div class="chips">${chipsHTML(payOpts(),pk,'pw')}</div>${info}
+    <label class="f">Pagado con</label><div class="chips">${chipsHTML(payOpts(),pk,'pw')}</div>${info}${warn}
     <button class="btn" id="ok">✓ Confirmar</button><button class="btn sec2" id="edq">Editar este botón</button>`,sh=>{
     chipPick(sh,'pw',v=>pk=v); $('#edq').onclick=()=>{closeSheet();openQuick(qi)};
     $('#ok').onclick=()=>{const a=num($('#amt').value);if(!(a>0))return toast('Escribe el monto');
@@ -611,7 +616,7 @@ function vInicio(){
   h+=`</div><div class="rowbtns"><button class="btn sec2" id="addPend">+ Pendiente</button><button class="btn sec2" id="addInc">+ Por recibir</button></div>`;
   // atajos
   const Q=quickItems();
-  h+=`<div class="sec">Gasto rápido (un toque)</div><div class="quick" id="atajos">${Q.map((qi,k)=>`<button class="qb" data-qk="${k}">${esc(qi.name)}<b>${q(qi.amount)}</b><small style="font-size:10px;color:var(--muted);font-weight:500">${qi.method==='Crédito'?'💳 Tarjeta':qi.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></button>`).join('')}<button class="qb add" id="addQuick">＋<span>Nuevo botón</span></button></div>
+  h+=`<div class="sec">Gasto rápido (un toque)</div><div class="quick" id="atajos">${Q.map((qi,k)=>`<button class="qb" data-qk="${k}">${qi.freq?'':'<span style="position:absolute;margin:-58px 0 0 70px">⚠️</span>'}${esc(qi.name)}<b>${q(qi.amount)}</b><small style="font-size:10px;color:var(--muted);font-weight:500">${qi.method==='Crédito'?'💳 Tarjeta':qi.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></button>`).join('')}<button class="qb add" id="addQuick">＋<span>Nuevo botón</span></button></div>
     <div class="hint" style="margin:8px 4px">Tócalo, confirma cuánto te costó y listo. Mantén presionado para editarlo.</div>`;
   // prepara mes siguiente
   if(new Date().getDate()>=20){const nx=ymAdd(ymOf(T),1);const N=resTotals(nx);if(N.falta>0)h+=`<div class="alert soon" data-goapart="${nx}"><div class="grow"><small>Prepara para ${ymLabel(nx)}</small><div class="big2">${q(N.falta)}</div><small>por apartar (${N.l.filter(x=>!x.i.reserved).map(x=>esc(x.r.name)).join(', ')})</small></div><button>Ver</button></div>`}
@@ -935,7 +940,7 @@ function openAdd(edit,opt={}){
     <div class="amountin"><span>Q</span><input id="amt" inputmode="decimal" placeholder="0.00" value="${keep.a}"></div>
     <label class="f">${type==='ing'?'¿Dónde lo recibes?':'Pagar con'}</label><div class="chips">${chipsHTML(payOpts(type==='gas'),payKey(method,cardId),'pw')}</div>
     ${cardsBlock}
-    ${(()=>{if(type!=='gas')return'';const rl=S.quick.filter(x=>(x.freq||'libre')!=='libre');if(!rl.length)return'';
+    ${(()=>{if(type!=='gas')return'';const rl=S.quick;if(!rl.length)return'';
       return `<label class="f">¿Es de tu presupuesto?</label><div class="chips">${chipsHTML([['','No planeado'],...rl.map(r=>[r.id,'🍽 '+r.name])],resId||'','rs')}</div>`})()}
     <label class="f">Categoría</label><div class="chips">${chipsHTML(S.cats.filter(c=>c.type===type).map(c=>[c.id,c.name]),catId,'c')}</div>
     <label class="f">Descripción (opcional)</label><input class="t" id="desc" placeholder="Ej. súper de la semana" value="${esc(keep.d)}">
