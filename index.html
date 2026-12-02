@@ -115,7 +115,7 @@ td{padding:8px 2px;border-bottom:1px solid var(--line)}td:last-child{text-align:
 .dots.shake{animation:sh .35s}
 @keyframes sh{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
 .pad{display:grid;grid-template-columns:repeat(3,76px);gap:16px}
-.pad button{width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:30px;font-weight:500}
+.pad button{touch-action:none;width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:30px;font-weight:500}
 .pad button:active{background:rgba(255,255,255,.35)}
 .pad .nb{background:none;font-size:15px}
 .forgot{margin-top:22px;background:none;border:0;color:#fff;opacity:.8;font-size:14px;text-decoration:underline}
@@ -1218,8 +1218,8 @@ function showLock(mode){
   const canCancel=mode==='changeOld'||(mode!=='unlock'&&meta.salt&&KEY);
   $('#pad').innerHTML=[1,2,3,4,5,6,7,8,9].map(n=>`<button data-n="${n}">${n}</button>`).join('')+
     `<button class="nb" data-x="cancel">${canCancel?'Cancelar':''}</button><button data-n="0">0</button><button class="nb" data-x="del">Borrar</button>`;
-  $('#pad').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>press(b.dataset.n));
-  $('#pad').querySelector('[data-x="del"]').onclick=()=>{entry=entry.slice(0,-1);dots()};
+  $('#pad').querySelectorAll('[data-n]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();press(b.dataset.n)}));
+  $('#pad').querySelector('[data-x="del"]').addEventListener('pointerdown',e=>{e.preventDefault();entry=entry.slice(0,-1);dots()});
   $('#pad').querySelector('[data-x="cancel"]').onclick=()=>{if(canCancel) hideLock()};
   dots(); $('#lock').classList.remove('hidden'); countdown();
 }
@@ -1310,11 +1310,11 @@ $('#tskip').onclick=endTour;
 window.addEventListener('resize',()=>{if(!$('#tour').classList.contains('hidden'))showStep()});
 
 /* ================== evitar doble toque ================== */
-let lastTap=0;
-document.addEventListener('click',e=>{const b=e.target.closest('button,.mov,.pend .t,.kv[data-fx],.cat[data-qe]');if(!b)return;
-  const n=Date.now(); if(n-lastTap<450&&!b.closest('#pad')){e.stopImmediatePropagation();e.preventDefault();return} lastTap=n},true);
-document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
-let lastTouchEnd=0; document.addEventListener('touchend',e=>{const n=Date.now();if(n-lastTouchEnd<=350&&!e.target.closest('input,textarea'))e.preventDefault();lastTouchEnd=n},{passive:false});
+// Solo los botones que GUARDAN algo ignoran un segundo toque muy rápido (evita duplicados).
+const ACTION='#sheet #ok,#mkdone,.done,[data-pd],.qb[data-qk],#sbok,[data-abono],[data-paycard],#undoB';
+let lastAction=0;
+document.addEventListener('click',e=>{const b=e.target.closest(ACTION);if(!b)return;
+  const n=Date.now(); if(n-lastAction<600){e.stopImmediatePropagation();e.preventDefault();return} lastAction=n},true);
 
 /* ================== eventos y arranque ================== */
 $('#sbg').onclick=closeSheet;
