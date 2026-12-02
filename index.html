@@ -110,13 +110,13 @@ td{padding:8px 2px;border-bottom:1px solid var(--line)}td:last-child{text-align:
 #lock h2{margin:0 0 4px;font-size:22px}
 #lock p{margin:0;opacity:.85;font-size:14px;min-height:20px;text-align:center}
 .dots{display:flex;gap:14px;margin:22px 0 28px}
-.dots i{width:14px;height:14px;border-radius:50%;border:2px solid #fff;transition:background .1s}
+.dots i{width:14px;height:14px;border-radius:50%;border:2px solid #fff}
 .dots i.f{background:#fff}
 .dots.shake{animation:sh .35s}
 @keyframes sh{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
 .pad{display:grid;grid-template-columns:repeat(3,76px);gap:16px}
 .pad button{touch-action:none;width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:30px;font-weight:500}
-.pad button:active{background:rgba(255,255,255,.35)}
+.pad button:active,.pad button.hit{background:rgba(255,255,255,.4)}
 .pad .nb{background:none;font-size:15px}
 .forgot{margin-top:22px;background:none;border:0;color:#fff;opacity:.8;font-size:14px;text-decoration:underline}
 /* ---- tour ---- */
@@ -1208,7 +1208,7 @@ function calendarCard(c){
 }
 
 /* ================== pantalla de PIN ================== */
-let lkMode='unlock', entry='', firstPin='', busy=false;
+let lkMode='unlock', entry='', firstPin='', busy=false, padTouch=0;
 const TXT={unlock:['Ingresa tu PIN',''],setup1:['Crea tu PIN','Elige 6 números que recuerdes. Protegerá tus datos.'],
   setup2:['Confirma tu PIN','Escríbelo otra vez.'],changeOld:['PIN actual','Escribe tu PIN actual para cambiarlo.']};
 function showLock(mode){
@@ -1218,8 +1218,13 @@ function showLock(mode){
   const canCancel=mode==='changeOld'||(mode!=='unlock'&&meta.salt&&KEY);
   $('#pad').innerHTML=[1,2,3,4,5,6,7,8,9].map(n=>`<button data-n="${n}">${n}</button>`).join('')+
     `<button class="nb" data-x="cancel">${canCancel?'Cancelar':''}</button><button data-n="0">0</button><button class="nb" data-x="del">Borrar</button>`;
-  $('#pad').querySelectorAll('[data-n]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();press(b.dataset.n)}));
-  $('#pad').querySelector('[data-x="del"]').addEventListener('pointerdown',e=>{e.preventDefault();entry=entry.slice(0,-1);dots()});
+  const fast=(b,fn)=>{
+    const fire=e=>{e.preventDefault();b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),110);fn()};
+    b.addEventListener('touchstart',e=>{padTouch=Date.now();fire(e)},{passive:false});
+    b.addEventListener('mousedown',e=>{if(Date.now()-padTouch>800)fire(e)});
+  };
+  $('#pad').querySelectorAll('[data-n]').forEach(b=>fast(b,()=>press(b.dataset.n)));
+  fast($('#pad').querySelector('[data-x="del"]'),()=>{if(!busy){entry=entry.slice(0,-1);dots()}});
   $('#pad').querySelector('[data-x="cancel"]').onclick=()=>{if(canCancel) hideLock()};
   dots(); $('#lock').classList.remove('hidden'); countdown();
 }
@@ -1238,7 +1243,7 @@ async function press(n){
   if(busy||entry.length>=PIN_LEN) return;
   if(lkMode==='unlock'&&meta.until>Date.now()) return countdown();
   entry+=n; dots(); if(entry.length<PIN_LEN) return;
-  busy=true; await new Promise(r=>setTimeout(r,120));
+  busy=true; await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
   try{
     if(lkMode==='unlock'||lkMode==='changeOld'){
       $('#lkMsg').textContent='Verificando…';
