@@ -306,7 +306,7 @@ function migrateRes(d){
     d.movs.forEach(x=>{if(x.resId===r.id){x.qid=qid;delete x.resId}})});
   d.res=[];
 }
-function shape(d){d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.res??=[];d.resM??={};d.quick??=[];d.adj??=[];d.bal??=null;d.qOver??={};d.rule??={Necesidad:50,Deseo:30,Ahorro:20};migrateRes(d);return d}
+function shape(d){d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.res??=[];d.resM??={};d.quick??=[];d.adj??=[];d.bal??=null;d.qOver??={};d.ap??={url:'',token:'',seen:{},map:{},cardMap:{},inbox:[]};d.rule??={Necesidad:50,Deseo:30,Ahorro:20};migrateRes(d);return d}
 function startingData(){let d=null;try{d=JSON.parse(localStorage.getItem(LS.legacy))}catch(e){};return shape(d&&d.cats?d:defaults())}
 
 const now=new Date(); let presMode='mes', Y=now.getFullYear(), M=now.getMonth(), view='inicio', planTab='proy', searchQ='';
@@ -557,6 +557,66 @@ function vMovs(){
   bindFeed();
 }
 
+/* ---------- Apple Pay automático (Google Sheets) ---------- */
+let apLast=0, apBusy=false, apErr='';
+const normM=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+function apUrl(extra){const u=S.ap.url.trim();return u+(u.includes('?')?'&':'?')+'token='+encodeURIComponent(S.ap.token.trim())+(extra||'')}
+async function fetchAP(force){
+  if(!S||!S.ap.url||!S.ap.token||apBusy) return;
+  if(!force&&Date.now()-apLast<60000) return;
+  apBusy=true; apLast=Date.now();
+  try{
+    const r=await fetch(apUrl('&t='+Date.now()),{cache:'no-store'}); const j=await r.json();
+    if(!j.ok) throw new Error(j.error==='token'?'La clave no coincide con la del script':'Respuesta inválida');
+    apErr=''; let n=0;
+    (j.items||[]).forEach(it=>{if(!it.id||S.ap.seen[it.id]||S.ap.inbox.some(x=>x.id===it.id))return;const a=num(it.amount);if(!(a>0))return;
+      S.ap.inbox.push({id:it.id,ts:it.ts,amount:a,merchant:String(it.merchant||'Apple Pay').trim(),card:String(it.card||'')});n++});
+    if(n){save();if(view==='inicio')render();toast(`📥 ${n} pago(s) nuevo(s) de Apple Pay`)}
+    return {ok:true,count:(j.items||[]).length,nuevos:n};
+  }catch(e){apErr=e.message||'Sin conexión';return {ok:false,error:apErr}}
+  finally{apBusy=false}
+}
+function apLocalDate(ts){const d=new Date(ts);return isNaN(d)?today():`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
+function apGuess(it){
+  const k=normM(it.merchant), m=S.ap.map[k];
+  const otros=S.cats.find(c=>c.type==='gas'&&/otros/i.test(c.name))||S.cats.find(c=>c.type==='gas');
+  let cardId=S.ap.cardMap[normM(it.card)]||(S.cards.length===1?S.cards[0].id:(S.pref?.method==='Crédito'?S.pref.cardId:S.cards[0]?.id));
+  return {catId:m?.catId&&cat(m.catId)?m.catId:otros?.id,qid:m?.qid&&S.quick.some(z=>z.id===m.qid)?m.qid:'',cardId,desc:m?.desc||it.merchant,known:!!m};
+}
+function openAPInbox(){
+  const items=S.ap.inbox.slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
+  const G={}; items.forEach(it=>G[it.id]={...apGuess(it),on:true});
+  const catOpts=sel=>S.cats.filter(c=>c.type==='gas').map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('');
+  const qOpts=sel=>`<option value="">No planeado</option>`+S.quick.map(z=>`<option value="${z.id}" ${z.id===sel?'selected':''}>🍽 ${esc(z.name)}</option>`).join('');
+  const cOpts=sel=>S.cards.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>💳 ${esc(cardName(c))}</option>`).join('');
+  openSheet(`<h3 style="margin:0 0 4px">📥 Pagos de Apple Pay</h3><div class="hint">Revisa y registra. La categoría que elijas se recordará para ese comercio.</div>
+    ${items.map(it=>{const g=G[it.id];const d=apLocalDate(it.ts);const k=S.cards.find(c=>c.id===g.cardId);const cut=k?nextCutOnOrAfter(k,d):null;
+      return `<div class="card" style="margin:10px 0;padding:12px;border:1px solid var(--line)" data-ap="${it.id}">
+        <div class="kv" style="padding-top:0"><div><b>${esc(it.merchant)}</b><small>${dLabel(d)}${it.card?' · '+esc(it.card):''}${k?' · se paga el '+dLabel(dueOf(k,cut)):''}</small></div><b class="big3">${q(it.amount)}</b></div>
+        <div class="grid2" style="font-size:12px;color:var(--muted);margin-top:6px"><span>Categoría ▾</span><span>Presupuesto ▾</span></div>
+        <div class="grid2"><select class="t" data-f="catId">${catOpts(g.catId)}</select><select class="t" data-f="qid">${qOpts(g.qid)}</select></div>
+        ${S.cards.length>1?`<select class="t" data-f="cardId" style="margin-top:6px">${cOpts(g.cardId)}</select>`:''}
+        <div class="chips" style="margin:8px 0 0">${chipsHTML([['1','✓ Registrar'],['0','Ignorar']],'1','on_'+it.id.replace(/[^a-zA-Z0-9]/g,''))}</div></div>`}).join('')}
+    ${S.cards.length?'':'<div class="alert soon"><div class="grow">Primero registra tu tarjeta en la pestaña Tarjetas.</div></div>'}
+    <button class="btn" id="ok">Registrar seleccionados</button><button class="btn sec2" id="cancel">Después</button>`,sh=>{
+    items.forEach(it=>{const box=sh.querySelector(`[data-ap="${it.id}"]`);
+      box.querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>{G[it.id][e.dataset.f]=e.value;if(e.dataset.f==='qid'&&e.value){const z=S.quick.find(x=>x.id===e.value);if(z){G[it.id].catId=z.catId;box.querySelector('[data-f="catId"]').value=z.catId}}});
+      chipPick(box,'on_'+it.id.replace(/[^a-zA-Z0-9]/g,''),v=>G[it.id].on=v==='1')});
+    $('#cancel').onclick=closeSheet;
+    $('#ok').onclick=()=>{
+      if(!S.cards.length) return toast('Registra tu tarjeta primero');
+      let n=0,ig=0;
+      items.forEach(it=>{const g=G[it.id];
+        if(g.on){S.movs.push({id:uid(),date:apLocalDate(it.ts),desc:it.merchant,catId:g.catId,amount:it.amount,method:'Crédito',cardId:g.cardId||S.cards[0].id,qid:g.qid||null,ap:it.id});
+          S.ap.map[normM(it.merchant)]={catId:g.catId,qid:g.qid||''}; if(it.card)S.ap.cardMap[normM(it.card)]=g.cardId; n++}
+        else ig++;
+        S.ap.seen[it.id]=1});
+      S.ap.inbox=S.ap.inbox.filter(x=>!items.some(i=>i.id===x.id));
+      save();closeSheet();render();toast(`✓ ${n} registrado(s)${ig?` · ${ig} ignorado(s)`:''}`);
+    };
+  });
+}
+
 /* ---------- Inicio: dinero real, pendientes y atajos ---------- */
 function cashOf(x){const c=cat(x.catId);if(!c)return 0;if(c.type==='ing')return x.amount;return x.method==='Crédito'?0:-x.amount}
 function balStart(){return S.bal?.start||(ymOf(today())+'-01')}
@@ -607,12 +667,14 @@ function quickTap(qi){
   });
 }
 function vInicio(){
+  setTimeout(()=>fetchAP(),300);
   const T=today(), now=balanceNow(), P=pendingList();
   const out=r2(P.filter(i=>i.kind==='mov'&&i.cash<0).reduce((a,i)=>a-i.cash,0)), inn=r2(P.filter(i=>i.cash>0).reduce((a,i)=>a+i.cash,0)), rl=qLeftNow();
   const cds=S.cards.map(c=>({c,d:cardData(c)}));
   const cardOut=r2(cds.reduce((a,{d})=>a+d.st.filter(s=>s.closed).reduce((b,s)=>b+s.pending,0)+(d.open?d.open.pending:0),0));
   const fin=r2(now+inn-out-cardOut-rl);
   let h='';
+  if(S.ap.inbox.length) h+=`<div class="alert soon" id="apIn"><div class="grow"><small>📥 Apple Pay</small><div class="big2">${S.ap.inbox.length} pago${S.ap.inbox.length===1?'':'s'} por registrar</div><small>${q(S.ap.inbox.reduce((a,x)=>a+x.amount,0))} · toca para revisar</small></div><button>Revisar</button></div>`;
   if(!S.bal) h+=`<div class="card" id="setbal"><b>Para empezar 👋</b><div class="hint" style="margin:4px 0 8px">¿Cuánto dinero tienes hoy, sumando tu cuenta y tu efectivo? Desde aquí la app lleva tu saldo real.</div>
     <div class="grid2"><input class="t" id="sbv" inputmode="decimal" placeholder="Q0.00"><button class="btn" id="sbok" style="margin:0">Guardar</button></div></div>`;
   h+=`<div class="card hero" id="saldos"><div class="duo">
@@ -642,6 +704,7 @@ function vInicio(){
   $('#view').innerHTML=h; bindCommon();
   $('#sbok')&&($('#sbok').onclick=()=>{const v=num($('#sbv').value);S.bal={start:T};S.adj=[{date:T,amount:v}];save();render();toast('✓ Saldo guardado')});
   $('#adjBal')&&($('#adjBal').onclick=openAdjust);
+  $('#apIn')&&($('#apIn').onclick=openAPInbox);
   document.querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>markDone(P[+b.dataset.pd]));
   document.querySelectorAll('[data-pi]').forEach(e=>e.onclick=()=>{const it=P[+e.dataset.pi];if(it.kind==='card')openPay(it.c);else openAdd(it.x)});
   $('#addPend').onclick=()=>openAdd(null,{pend:true});
@@ -902,6 +965,12 @@ function vAjustes(){
     <div class="hint">Es la que aparece marcada al anotar un gasto y la que usan los botones de tus apartados. Siempre puedes cambiarla en cada gasto.</div>
     <div class="chips" style="margin-top:10px">${chipsHTML(payOpts(),prefKey(),'pref')}</div></div>
    ${S.cards.length?`<div class="sec">Recordatorios de tarjeta</div><div class="card"><div class="hint">Agrega a tu Calendario del iPhone el pago y el corte de cada mes, con aviso 3 días y 1 día antes.</div>${S.cards.map(c=>`<button class="btn sec2" data-cal="${c.id}">📅 ${esc(cardName(c))}</button>`).join('')}</div>`:''}
+   <div class="sec">📥 Apple Pay automático</div><div class="card">
+    <div class="hint">Pega aquí la URL de tu script de Google y tu clave secreta (las mismas que pusiste en el atajo). La app buscará tus pagos de Apple Pay cada vez que la abras.</div>
+    <label class="f">URL del script</label><input class="t" id="apu" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(S.ap.url)}" autocapitalize="off" autocorrect="off">
+    <label class="f">Clave secreta</label><input class="t" id="apt" placeholder="Tu clave" value="${esc(S.ap.token)}" autocapitalize="off" autocorrect="off">
+    <button class="btn" id="apSave">Guardar y probar conexión</button>
+    ${S.ap.url?`<div class="hint" style="margin-top:8px">${apErr?'⚠️ Último intento: '+esc(apErr):'Conectado. Pagos registrados desde Apple Pay: '+Object.keys(S.ap.seen).length}</div>`:''}</div>
    <div class="sec">Seguridad</div><div class="card">
     <div class="hint">Tus datos están cifrados con tu PIN. La app se bloquea sola si la dejas más de 1 minuto en segundo plano.</div>
     <button class="btn" id="chpin">Cambiar PIN</button>
@@ -932,6 +1001,10 @@ function vAjustes(){
   $('#wipe').onclick=()=>{if(confirm('¿Borrar TODOS los movimientos y pagos de tarjeta? No se puede deshacer.')){S.movs=[];S.pays=[];save();toast('Movimientos borrados')}};
   $('#chpin').onclick=()=>showLock('changeOld');
   $('#lockS').onclick=lockApp;
+  $('#apSave').onclick=async()=>{S.ap.url=$('#apu').value.trim();S.ap.token=$('#apt').value.trim();save();
+    if(!S.ap.url||!S.ap.token)return toast('Pega la URL y la clave');
+    toast('Probando…');const r=await fetchAP(true);
+    if(r&&r.ok){toast(`✓ Conectado · ${r.nuevos} pago(s) nuevo(s)`);render()}else{alert('No se pudo conectar: '+(r?.error||'revisa la URL')+'.\n\nRevisa que la URL termine en /exec, que la clave sea igual a la del script y que la implementación diga "Cualquier persona".')}};
   document.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>calendarCard(card(b.dataset.cal)));
   $('#retour').onclick=()=>{view='inicio';render();window.scrollTo(0,0);startTour()};
 }
@@ -1239,7 +1312,7 @@ function countdown(){
     $('#lkMsg').textContent=`Demasiados intentos. Espera ${s} s.`};
   tick(); countdown._i=setInterval(tick,500);
 }
-function afterUnlock(){hideLock();genFixed();render()}
+function afterUnlock(){hideLock();genFixed();render();fetchAP(true)}
 async function press(n){
   if(busy||entry.length>=PIN_LEN) return;
   if(lkMode==='unlock'&&meta.until>Date.now()) return countdown();
@@ -1273,7 +1346,7 @@ function lockApp(){if(!meta.salt)return;KEY=null;S=null;$('#view').innerHTML='';
 let hiddenAt=0;
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){hiddenAt=Date.now();document.body.classList.add('privacy')}
-  else{document.body.classList.remove('privacy');if(KEY&&Date.now()-hiddenAt>AUTOLOCK_MS)lockApp();else if(S){genFixed();render()}}
+  else{document.body.classList.remove('privacy');if(KEY&&Date.now()-hiddenAt>AUTOLOCK_MS)lockApp();else if(S){genFixed();render();fetchAP()}}
 });
 
 /* ================== tour ================== */
