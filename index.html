@@ -27,7 +27,7 @@
   --ok:#FDA4AF;--okbg:#3A1A20;--okbar:#E57373;--warn:#FDBA74;--warnbg:#3B2414;--warnbar:#F97316;
   --done:#F9A8D4;--donebg:#3A1628;--donebar:#DB2777;--inc:#FCA5A5;--exp:#EF4444}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;margin:0;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Arial,sans-serif}
+html,body{overscroll-behavior-x:none;touch-action:manipulation;-webkit-text-size-adjust:100%;margin:0;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Arial,sans-serif}
 body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 body.privacy main,body.privacy header{filter:blur(18px)}
 header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 10px) 16px 8px}
@@ -193,6 +193,17 @@ input.t,select.t,.setrow input,.setrow select,.search,textarea{font-size:16px!im
 .tl{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:12px;opacity:.95}
 .tl i{flex:1;height:2px;background:rgba(255,255,255,.4);border-radius:2px}
 .paid{color:var(--inc);font-weight:700}
+
+.sheetx{position:sticky;top:0;float:right;margin:-6px -4px 0 0;z-index:3;width:34px;height:34px;border-radius:50%;border:0;background:var(--bg);color:var(--muted);font-size:17px;font-weight:700}
+.grab{padding:8px 0;margin:-8px auto 2px;background-clip:content-box;height:21px}
+.hrow{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.hrow:last-child{border-bottom:0}
+.hrow .d{width:46px;text-align:center;flex:none;background:var(--soft);border-radius:12px;padding:6px 0;line-height:1.1}
+.hrow .d b{display:block;font-size:18px;color:var(--accent)}.hrow .d small{font-size:11px;color:var(--muted);text-transform:capitalize}
+.hrow .t{flex:1;min-width:0}.hrow .t b{display:block;font-weight:600;overflow-wrap:anywhere}.hrow .t small{color:var(--muted)}
+.hstats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.hstats div{background:var(--bg);border-radius:12px;padding:8px 6px;text-align:center}
+.hstats small{display:block;font-size:11px;color:var(--muted)}.hstats b{font-size:14px}
 </style>
 </head>
 <body>
@@ -472,6 +483,36 @@ function bindCommon(){
   $('#bkNow')&&($('#bkNow').onclick=doBackup);
 }
 
+function openQHist(qi){
+  let mode='mes', sort='fecha'; const m=ym(Y,M);
+  const draw=()=>{
+    const i=qInfo(qi,m);
+    let list=S.movs.filter(x=>x.qid===qi.id&&!x.pend&&(mode==='todo'||ymOf(x.date)===m));
+    list.sort(sort==='monto'?(a,b)=>b.amount-a.amount||b.date.localeCompare(a.date):(a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+    const tot=r2(list.reduce((a,x)=>a+x.amount,0)), prom=list.length?r2(tot/list.length):0;
+    const sinPlan=(qi.freq||'libre')==='libre'||!qi.freq;
+    openSheet(`<h3 style="margin:0 0 2px">${esc(qi.name)}</h3><div class="hint">${sinPlan?'Sin presupuesto':qFormula(qi,m)+' = '+q(i.plan)}</div>
+      <div class="hstats">
+        <div><small>${mode==='mes'?'Gastado':'Total'}</small><b>${q0(mode==='mes'?i.spent:tot)}</b></div>
+        <div><small>${sinPlan?'Veces':'Quedan'}</small><b>${sinPlan?list.length:(i.left>=0?q0(i.left):'−'+q0(-i.left))}</b></div>
+        <div><small>Veces</small><b>${list.length}</b></div>
+        <div><small>Promedio</small><b>${q0(prom)}</b></div>
+      </div>
+      ${!sinPlan&&mode==='mes'&&i.restN&&i.left>0?`<div class="hint" style="margin-bottom:6px">Para quedar cabal: ~${q(i.perRest)} cada vez en los ${i.restN} que faltan.</div>`:''}
+      <div class="chips" style="margin:4px 0 0">${chipsHTML([['mes',MESES[M][0].toUpperCase()+MESES[M].slice(1)],['todo','Todos los meses']],mode,'hm')}</div>
+      <div class="chips" style="margin:6px 0 2px;align-items:center"><span class="hint">Ordenar por:</span>${chipsHTML([['fecha','📅 Fecha'],['monto','💰 Monto']],sort,'hs')}</div>
+      <div style="margin-top:6px">${list.length?list.map(x=>{const d=new Date(x.date+'T12:00');
+        return `<div class="hrow" data-hid="${x.id}"><div class="d"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-GT',{month:'short'})}${mode==='todo'?' '+String(d.getFullYear()).slice(2):''}</small></div>
+          <div class="t"><b>${esc(x.desc||qi.name)}</b><small>${d.toLocaleDateString('es-GT',{weekday:'long'})} · ${payLabel(x)}</small></div><div class="amt">${q(x.amount)}</div></div>`}).join('')
+        :`<div class="empty" style="padding:18px 6px">Aún no hay pagos de ${esc(qi.name)} ${mode==='mes'?'este mes':''}.</div>`}</div>
+      <button class="btn sec2" id="cfgq">⚙️ Configurar botón</button>`,sh=>{
+      chipPick(sh,'hm',v=>{mode=v;draw()}); chipPick(sh,'hs',v=>{sort=v;draw()});
+      sh.querySelectorAll('[data-hid]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.hid)));
+      $('#cfgq').onclick=()=>openQuick(qi);
+    });
+  };
+  draw();
+}
 function vResumen(){
   const seg=`<div class="seg" style="margin-top:10px">${[['mes','Mes'],['anual','Año']].map(([k,l])=>`<button data-pm="${k}" class="${presMode===k?'on':''}">${l}</button>`).join('')}</div>`;
   const bindSeg=()=>document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{presMode=b.dataset.pm;render()});
@@ -495,7 +536,7 @@ function vResumen(){
       <div class="s"><span>Gastado ${q(i.spent)}${i.times?` (${i.times} ${i.times===1?'vez':'veces'})`:''}</span><span>${i.left>=0?'Quedan '+q(i.left):''}</span></div>
       ${tip?`<div class="hint" style="margin-top:4px">${tip}</div>`:''}</div>`}).join('')
     :`<div class="hint">Aquí aparecen solos los botones de gasto rápido que creas en Inicio.</div>`;
-  h+=`<div class="hint" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para cambiar su monto o cada cuánto lo gastas.</div></div>`;
+  h+=`<div class="hint" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para ver sus pagos o configurarlo.</div></div>`;
   h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card">`+(B.fx.length?B.fx.map(o=>`<div class="kv" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
       <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Aquí aparecen solos tus pendientes mensuales 🔁.</div>')+`<div class="hint" style="margin-top:10px">Son los mismos pendientes 🔁 de Inicio. Se crean en Inicio con "+ Pendiente → 🔁 Cada mes". Toca uno para cambiar su monto o pausarlo.</div></div>`;
   if(B.cu.length) h+=`<div class="sec">💳 Cuotas de tarjeta</div><div class="card">`+B.cu.map(o=>`<div class="kv"><div><b>${esc(o.x.base||o.x.desc)}</b><small>Se carga el ${dLabel(o.x.date)} · ${esc(cardName(card(o.x.cardId)))}</small></div><b>${q(o.plan)}</b></div>`).join('')+`</div>`;
@@ -503,7 +544,7 @@ function vResumen(){
     B.np.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`<div class="kv mov" data-id="${x.id}" style="padding:8px 0"><div><span>${esc(x.desc||cat(x.catId)?.name)}</span><small>${dLabel(x.date)} · ${payLabel(x)}</small></div><span>${q(x.amount)}</span></div>`).join('')+`</div>`;
   h+=`<div class="sec">🎯 Metas de ahorro <span style="text-transform:none;font-weight:500;letter-spacing:0">(opcional)</span></div><div id="pv"></div>`;
   $('#view').innerHTML=h; bindSeg(); pMetas();
-  document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>openQuick(S.quick.find(x=>x.id===e.dataset.qe)));
+  document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>{const z=S.quick.find(x=>x.id===e.dataset.qe);z.freq?openQHist(z):openQuick(z)});
   document.querySelectorAll('[data-fx]').forEach(e=>e.onclick=()=>openFixed(S.fixed.find(f=>f.id===e.dataset.fx)));
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
 }
@@ -1028,11 +1069,11 @@ function exportCSV(){
 
 /* ================== hojas (formularios) ================== */
 function openSheet(html,bind,focus){
-  const sh=$('#sheet'); sh.innerHTML='<div class="grab"></div>'+html; bind&&bind(sh);
+  const sh=$('#sheet'); sh.style.transform=''; sh.scrollTop=0; sh.innerHTML='<button class="sheetx" aria-label="Cerrar">✕</button><div class="grab"></div>'+html; sh.querySelector('.sheetx').onclick=closeSheet; bind&&bind(sh);
   $('#sbg').style.display='block'; requestAnimationFrame(()=>sh.classList.add('open'));
   if(focus) setTimeout(()=>sh.querySelector(focus)?.focus(),250);
 }
-function closeSheet(){$('#sheet').classList.remove('open');$('#sbg').style.display='none';document.activeElement?.blur()}
+function closeSheet(){const sh=$('#sheet');sh.style.transition='';sh.style.transform='';sh.classList.remove('open');$('#sbg').style.display='none';document.activeElement?.blur()}
 const chipsHTML=(items,sel,attr)=>items.map(([v,l])=>`<button class="chip ${v===sel?'on':''}" data-${attr}="${esc(v)}">${esc(l)}</button>`).join('');
 function chipPick(sh,attr,cb){sh.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onclick=()=>{sh.querySelectorAll(`[data-${attr}]`).forEach(x=>x.classList.toggle('on',x===b));cb(b.dataset[attr])})}
 
@@ -1394,6 +1435,35 @@ const ACTION='#sheet #ok,#mkdone,.done,[data-pd],.qb[data-qk],#sbok,[data-abono]
 let lastAction=0;
 document.addEventListener('click',e=>{const b=e.target.closest(ACTION);if(!b)return;
   const n=Date.now(); if(n-lastAction<600){e.stopImmediatePropagation();e.preventDefault();return} lastAction=n},true);
+
+/* ================== gestos tipo iOS ================== */
+let sw=null;
+document.addEventListener('touchstart',e=>{
+  const t=e.touches[0], sh=$('#sheet'), open=sh.classList.contains('open');
+  sw=null;
+  if(open){
+    if(t.clientX<30) sw={x:t.clientX,y:t.clientY,mode:'edge'};
+    else if(e.target.closest('.grab')||(sh.scrollTop<=0&&t.clientY-sh.getBoundingClientRect().top<70&&!e.target.closest('input,select,textarea,button'))) sw={x:t.clientX,y:t.clientY,mode:'down'};
+  } else if(view==='movs'&&t.clientX<30&&$('#lock').classList.contains('hidden')) sw={x:t.clientX,y:t.clientY,mode:'back'};
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(!sw) return; const t=e.touches[0], dx=t.clientX-sw.x, dy=t.clientY-sw.y, sh=$('#sheet');
+  if(sw.mode==='edge'&&dx>0&&Math.abs(dy)<90){sh.style.transition='none';sh.style.transform=`translateX(${dx}px)`;sw.dx=dx}
+  else if(sw.mode==='down'&&dy>0){sh.style.transition='none';sh.style.transform=`translateY(${dy}px)`;sw.dy=dy}
+  else if(sw.mode==='back'&&dx>0){$('#view').style.transform=`translateX(${dx*0.6}px)`;sw.dx=dx}
+},{passive:true});
+document.addEventListener('touchend',()=>{
+  if(!sw) return; const sh=$('#sheet');
+  if(sw.mode==='edge'||sw.mode==='down'){
+    sh.style.transition='';
+    if((sw.mode==='edge'&&(sw.dx||0)>80)||(sw.mode==='down'&&(sw.dy||0)>110)){sh.style.transform=sw.mode==='edge'?'translateX(110%)':'translateY(110%)';setTimeout(closeSheet,180)}
+    else sh.style.transform='';
+  } else if(sw.mode==='back'){
+    $('#view').style.transform='';
+    if((sw.dx||0)>80){view='inicio';render()}
+  }
+  sw=null;
+});
 
 /* ================== eventos y arranque ================== */
 $('#sbg').onclick=closeSheet;
