@@ -204,6 +204,15 @@ input.t,select.t,.setrow input,.setrow select,.search,textarea{font-size:16px!im
 .hstats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
 .hstats div{background:var(--bg);border-radius:12px;padding:8px 6px;text-align:center}
 .hstats small{display:block;font-size:11px;color:var(--muted)}.hstats b{font-size:14px}
+
+.fxcard{padding:8px}
+.fxrow{border:0!important;border-radius:14px;padding:12px 14px!important;margin:6px 0}
+.fxrow:first-child{margin-top:0}
+.fxpend{background:linear-gradient(90deg,rgba(239,68,68,.22),rgba(239,68,68,.05))}
+.fxok{background:linear-gradient(90deg,rgba(34,197,94,.24),rgba(34,197,94,.05))}
+.fxok .pill.Completo{color:#15803D;background:rgba(34,197,94,.22)}
+.fxpend .pill.Cuidado{color:#B91C1C;background:rgba(239,68,68,.18)}
+@media (prefers-color-scheme:dark){.fxok .pill.Completo{color:#86EFAC}.fxpend .pill.Cuidado{color:#FCA5A5}}
 </style>
 </head>
 <body>
@@ -505,10 +514,9 @@ function openQHist(qi){
         return `<div class="hrow" data-hid="${x.id}"><div class="d"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-GT',{month:'short'})}${mode==='todo'?' '+String(d.getFullYear()).slice(2):''}</small></div>
           <div class="t"><b>${esc(x.desc||qi.name)}</b><small>${d.toLocaleDateString('es-GT',{weekday:'long'})} · ${payLabel(x)}</small></div><div class="amt">${q(x.amount)}</div></div>`}).join('')
         :`<div class="empty" style="padding:18px 6px">Aún no hay pagos de ${esc(qi.name)} ${mode==='mes'?'este mes':''}.</div>`}</div>
-      <button class="btn sec2" id="cfgq">⚙️ Configurar botón</button>`,sh=>{
+      <div class="hint" style="margin-top:12px;text-align:center">Para cambiar este botón: en Inicio, mantenlo presionado.</div>`,sh=>{
       chipPick(sh,'hm',v=>{mode=v;draw()}); chipPick(sh,'hs',v=>{sort=v;draw()});
       sh.querySelectorAll('[data-hid]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.hid)));
-      $('#cfgq').onclick=()=>openQuick(qi);
     });
   };
   draw();
@@ -526,7 +534,7 @@ function vResumen(){
   h+=`<div class="sec">🍽 Día a día (tus botones)</div><div class="card" id="catcard">`;
   h+=B.qs.length?B.qs.map(({qi,i})=>{
     if(!qi.freq) return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(qi.amount)}</b></div>
-      <div class="alert soon" style="margin:8px 0 0;padding:10px 12px"><div class="grow"><b>Falta un dato</b><div class="hint">Indica cada cuánto lo gastas para sumarlo al presupuesto.</div></div><button>Configurar</button></div></div>`;
+      <div class="alert soon" style="margin:8px 0 0;padding:10px 12px"><div class="grow"><b>Falta un dato</b><div class="hint">Aún no suma al presupuesto. En Inicio, mantén presionado este botón e indica cada cuánto lo gastas.</div></div></div></div>`;
     if(qi.freq==='libre') return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(i.spent)}</b></div><div class="s"><span>Sin presupuesto (solo botón)</span><span>${i.times?i.times+' '+(i.times===1?'vez':'veces'):''}</span></div></div>`;
     const p=i.plan?Math.min(i.spent/i.plan,1):0;const st=i.spent>i.plan+0.004?'Excedido':(i.plan&&i.spent/i.plan>=.8?'Cuidado':'OK');
     const tip=i.restN&&i.left>0?`Puedes gastar ~${q(i.perRest)} cada vez (${i.restN} restante${i.restN===1?'':'s'})`:(i.left<0?`Te pasaste ${q(-i.left)}`:'');
@@ -537,14 +545,14 @@ function vResumen(){
       ${tip?`<div class="hint" style="margin-top:4px">${tip}</div>`:''}</div>`}).join('')
     :`<div class="hint">Aquí aparecen solos los botones de gasto rápido que creas en Inicio.</div>`;
   h+=`<div class="hint" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para ver sus pagos o configurarlo.</div></div>`;
-  h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card">`+(B.fx.length?B.fx.map(o=>`<div class="kv" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
+  h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card fxcard">`+(B.fx.length?B.fx.map(o=>`<div class="kv fxrow ${o.done?'fxok':'fxpend'}" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
       <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Aquí aparecen solos tus pendientes mensuales 🔁.</div>')+`<div class="hint" style="margin-top:10px">Son los mismos pendientes 🔁 de Inicio. Se crean en Inicio con "+ Pendiente → 🔁 Cada mes". Toca uno para cambiar su monto o pausarlo.</div></div>`;
   if(B.cu.length) h+=`<div class="sec">💳 Cuotas de tarjeta</div><div class="card">`+B.cu.map(o=>`<div class="kv"><div><b>${esc(o.x.base||o.x.desc)}</b><small>Se carga el ${dLabel(o.x.date)} · ${esc(cardName(card(o.x.cardId)))}</small></div><b>${q(o.plan)}</b></div>`).join('')+`</div>`;
   h+=`<div class="sec">❓ No planeado</div><div class="card"><div class="kv" style="padding-top:0"><div><b>${q(B.npT)}</b><small>Lo que gastaste fuera del plan (sin límite)</small></div></div>`+
     B.np.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`<div class="kv mov" data-id="${x.id}" style="padding:8px 0"><div><span>${esc(x.desc||cat(x.catId)?.name)}</span><small>${dLabel(x.date)} · ${payLabel(x)}</small></div><span>${q(x.amount)}</span></div>`).join('')+`</div>`;
   h+=`<div class="sec">🎯 Metas de ahorro <span style="text-transform:none;font-weight:500;letter-spacing:0">(opcional)</span></div><div id="pv"></div>`;
   $('#view').innerHTML=h; bindSeg(); pMetas();
-  document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>{const z=S.quick.find(x=>x.id===e.dataset.qe);z.freq?openQHist(z):openQuick(z)});
+  document.querySelectorAll('[data-qe]').forEach(e=>e.onclick=()=>openQHist(S.quick.find(x=>x.id===e.dataset.qe)));
   document.querySelectorAll('[data-fx]').forEach(e=>e.onclick=()=>openFixed(S.fixed.find(f=>f.id===e.dataset.fx)));
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
 }
