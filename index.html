@@ -635,17 +635,27 @@ function apGuess(it){
 function openAPInbox(){
   const items=S.ap.inbox.slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
   const G={}; items.forEach(it=>G[it.id]={...apGuess(it),on:true});
+  // Posibles duplicados: mismo comercio y monto en menos de 30 min (iOS avisa también los pagos rechazados)
+  const W=30*60000, tms=x=>new Date(x).getTime();
+  const sameM=(a,b)=>normM(a.merchant)===normM(b.merchant)&&Math.abs(a.amount-b.amount)<0.005;
+  items.forEach(it=>{
+    const later=items.find(o=>o!==it&&sameM(o,it)&&tms(o.ts)>tms(it.ts)&&tms(o.ts)-tms(it.ts)<=W);
+    const reg=S.movs.find(x=>x.ap&&x.amount===it.amount&&normM(x.desc)===normM(it.merchant)&&x.apTs&&Math.abs(tms(x.apTs)-tms(it.ts))<=W);
+    if(later){G[it.id].on=false;G[it.id].dup='Hubo otro pago igual minutos después. Si la tarjeta lo rechazó, este no se cobró.'}
+    else if(reg){G[it.id].on=false;G[it.id].dup='Ya registraste un pago igual minutos antes.'}
+  });
   const catOpts=sel=>S.cats.filter(c=>c.type==='gas').map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('');
   const qOpts=sel=>`<option value="">No planeado</option>`+S.quick.map(z=>`<option value="${z.id}" ${z.id===sel?'selected':''}>🍽 ${esc(z.name)}</option>`).join('');
   const cOpts=sel=>S.cards.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>💳 ${esc(cardName(c))}</option>`).join('');
   openSheet(`<h3 style="margin:0 0 4px">📥 Pagos de Apple Pay</h3><div class="hint">Revisa y registra. La categoría que elijas se recordará para ese comercio.</div>
     ${items.map(it=>{const g=G[it.id];const d=apLocalDate(it.ts);const k=S.cards.find(c=>c.id===g.cardId);const cut=k?nextCutOnOrAfter(k,d):null;
       return `<div class="card" style="margin:10px 0;padding:12px;border:1px solid var(--line)" data-ap="${it.id}">
+        ${g.dup?`<div class="pill Cuidado" style="display:block;white-space:normal;margin-bottom:8px;padding:7px 10px;font-size:12px">⚠️ Posible duplicado o rechazado. ${g.dup}</div>`:''}
         <div class="kv" style="padding-top:0"><div><b>${esc(it.merchant)}</b><small>${dLabel(d)}${it.card?' · '+esc(it.card):''}${k?' · se paga el '+dLabel(dueOf(k,cut)):''}</small></div><b class="big3">${q(it.amount)}</b></div>
         <div class="grid2" style="font-size:12px;color:var(--muted);margin-top:6px"><span>Categoría ▾</span><span>Presupuesto ▾</span></div>
         <div class="grid2"><select class="t" data-f="catId">${catOpts(g.catId)}</select><select class="t" data-f="qid">${qOpts(g.qid)}</select></div>
         ${S.cards.length>1?`<select class="t" data-f="cardId" style="margin-top:6px">${cOpts(g.cardId)}</select>`:''}
-        <div class="chips" style="margin:8px 0 0">${chipsHTML([['1','✓ Registrar'],['0','Ignorar']],'1','on_'+it.id.replace(/[^a-zA-Z0-9]/g,''))}</div></div>`}).join('')}
+        <div class="chips" style="margin:8px 0 0">${chipsHTML([['1','✓ Registrar'],['0','Ignorar']],g.on?'1':'0','on_'+it.id.replace(/[^a-zA-Z0-9]/g,''))}</div></div>`}).join('')}
     ${S.cards.length?'':'<div class="alert soon"><div class="grow">Primero registra tu tarjeta en la pestaña Tarjetas.</div></div>'}
     <button class="btn" id="ok">Registrar seleccionados</button><button class="btn sec2" id="cancel">Después</button>`,sh=>{
     items.forEach(it=>{const box=sh.querySelector(`[data-ap="${it.id}"]`);
@@ -656,7 +666,7 @@ function openAPInbox(){
       if(!S.cards.length) return toast('Registra tu tarjeta primero');
       let n=0,ig=0;
       items.forEach(it=>{const g=G[it.id];
-        if(g.on){S.movs.push({id:uid(),date:apLocalDate(it.ts),desc:it.merchant,catId:g.catId,amount:it.amount,method:'Crédito',cardId:g.cardId||S.cards[0].id,qid:g.qid||null,ap:it.id});
+        if(g.on){S.movs.push({id:uid(),date:apLocalDate(it.ts),desc:it.merchant,catId:g.catId,amount:it.amount,method:'Crédito',cardId:g.cardId||S.cards[0].id,qid:g.qid||null,ap:it.id,apTs:it.ts});
           S.ap.map[normM(it.merchant)]={catId:g.catId,qid:g.qid||''}; if(it.card)S.ap.cardMap[normM(it.card)]=g.cardId; n++}
         else ig++;
         S.ap.seen[it.id]=1});
