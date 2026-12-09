@@ -619,11 +619,17 @@ async function fetchAP(force){
     if(!j.ok) throw new Error(j.error==='token'?'La clave no coincide con la del script':'Respuesta inválida');
     apErr=''; let n=0;
     (j.items||[]).forEach(it=>{if(!it.id||S.ap.seen[it.id]||S.ap.inbox.some(x=>x.id===it.id))return;const a=num(it.amount);if(!(a>0))return;
-      S.ap.inbox.push({id:it.id,ts:it.ts,amount:a,merchant:String(it.merchant||'Apple Pay').trim(),card:String(it.card||'')});n++});
+      S.ap.inbox.push({id:it.id,ts:it.ts,amount:a,merchant:cleanMerchant(it.merchant),card:String(it.card||'')});n++});
+    S.ap.inbox.forEach(x=>{const c=cleanMerchant(x.merchant);if(c!==x.merchant){x.merchant=c;n=n||0}});
     if(n){save();if(view==='inicio')render();toast(`📥 ${n} pago(s) nuevo(s) de Apple Pay`)}
     return {ok:true,count:(j.items||[]).length,nuevos:n};
   }catch(e){apErr=e.message||'Sin conexión';return {ok:false,error:apErr}}
   finally{apBusy=false}
+}
+function cleanMerchant(t){
+  let x=String(t||'').replace(/[�?¿]+/g,' ').replace(/[\u0000-\u001F]/g,'').replace(/\s+/g,' ').trim();
+  if(x&&/[A-ZÁÉÍÓÚÑ]/.test(x)&&x===x.toUpperCase()) x=x.toLowerCase().replace(/(^|\s)(\S)/g,(m,a,b)=>a+b.toUpperCase());
+  return x||'Apple Pay';
 }
 function apLocalDate(ts){const d=new Date(ts);return isNaN(d)?today():`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
 function apGuess(it){
