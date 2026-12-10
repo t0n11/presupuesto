@@ -335,7 +335,7 @@ const card=id=>S.cards.find(c=>c.id===id);
 const cardName=c=>c?`${c.name}${c.last4?' ••'+c.last4:''}`:'Tarjeta';
 const movsOf=(y,m)=>S.movs.filter(x=>x.date.startsWith(ym(y,m)));
 function totals(y,m){
-  const ms=movsOf(y,m).filter(x=>!x.pend); const by={}; let ing=0,gas=0;
+  const ms=movsOf(y,m).filter(x=>!x.pend&&!x.adj); const by={}; let ing=0,gas=0;
   ms.forEach(x=>{const c=cat(x.catId); if(!c) return; by[c.id]=(by[c.id]||0)+x.amount; c.type==='ing'?ing+=x.amount:gas+=x.amount});
   return {by,ing:r2(ing),gas:r2(gas),ms};
 }
@@ -378,8 +378,8 @@ function cardData(c){
   st.sort((a,b)=>a.due.localeCompare(b.due)||(a.initial?-1:1));
   let paid=S.pays.filter(p=>p.cardId===c.id).reduce((a,p)=>a+p.amount,0);
   st.forEach(s=>{s.real=r2(s.real);s.proj=r2(s.proj);s.closed=!!s.initial||s.cut<=T;const a=Math.min(paid,s.real);s.paid=r2(a);paid-=a;s.pending=r2(s.real-a)});
-  const owed=r2(st.reduce((a,s)=>a+s.pending,0));
-  return {st,owed,avail:r2((+c.limit||0)-owed),credit:r2(paid),
+  const owed=r2(st.reduce((a,s)=>a+s.pending,0)+(+c.adjFuture||0));
+  return {st,owed,adjFuture:r2(+c.adjFuture||0),avail:r2((+c.limit||0)-owed),credit:r2(paid),
     next:st.find(s=>s.closed&&s.pending>0.004),open:st.find(s=>!s.closed)};
 }
 function cuotaGroups(c){
@@ -436,7 +436,7 @@ function budget(m){
   const fx=S.fixed.filter(f=>f.active&&f.type!=='ing'&&f.start<=m).map(f=>{const mv=S.movs.find(x=>x.fixedId===f.id&&ymOf(x.date)===m);
     const paid=mv&&!mv.pend?mv.amount:0;return {f,plan:mv?mv.amount:f.amount,paid:r2(paid),done:!!(mv&&!mv.pend)}});
   const cu=S.movs.filter(x=>x.g&&ymOf(x.date)===m).map(x=>({x,plan:x.amount,paid:x.date<=T?x.amount:0,done:x.date<=T}));
-  const np=S.movs.filter(x=>!x.pend&&ymOf(x.date)===m&&!x.fixedId&&!(x.qid&&S.quick.some(z=>z.id===x.qid))&&!x.g&&cat(x.catId)?.type==='gas');
+  const np=S.movs.filter(x=>!x.pend&&!x.adj&&ymOf(x.date)===m&&!x.fixedId&&!(x.qid&&S.quick.some(z=>z.id===x.qid))&&!x.g&&cat(x.catId)?.type==='gas');
   const npT=r2(np.reduce((a,x)=>a+x.amount,0));
   const plan=r2(qs.reduce((a,o)=>a+o.i.plan,0)+fx.reduce((a,o)=>a+o.plan,0)+cu.reduce((a,o)=>a+o.plan,0));
   const spent=r2(qs.reduce((a,o)=>a+o.i.spent,0)+fx.reduce((a,o)=>a+o.paid,0)+cu.reduce((a,o)=>a+o.paid,0)+npT);
@@ -566,6 +566,7 @@ function movRow(x){
     <div class="amt ${inc?'in':''}">${inc?'+':'−'}${q(x.amount)}</div></div>`;
 }
 function payRow(p){
+  if(p.adj) return `<div class="mov" data-pay="${p.id}"><div class="ic">🔄</div><div class="t"><b>Ajuste de ${esc(cardName(card(p.cardId)))}</b><small>Cuadre con el banco · no sale de tu cuenta</small></div><div class="amt">−${q(p.amount)}</div></div>`;
   return `<div class="mov" data-pay="${p.id}"><div class="ic">💳</div><div class="t"><b>Pago de ${esc(cardName(card(p.cardId)))}</b><small>🏦 Desde tu cuenta · tarjeta</small></div><div class="amt">−${q(p.amount)}</div></div>`;
 }
 const feedRow=x=>x._pay?payRow(x):movRow(x);
@@ -688,7 +689,7 @@ function balStart(){return S.bal?.start||(ymOf(today())+'-01')}
 function balanceNow(){
   const st=balStart(),T=today(); let b=S.adj.reduce((a,j)=>a+j.amount,0);
   S.movs.forEach(x=>{if(!x.pend&&x.date>=st&&x.date<=T)b+=cashOf(x)});
-  S.pays.forEach(p=>{if(p.date>=st&&p.date<=T)b-=p.amount});
+  S.pays.forEach(p=>{if(!p.adj&&p.date>=st&&p.date<=T)b-=p.amount});
   return r2(b);
 }
 function pendingList(){
@@ -872,6 +873,8 @@ function vTarjetas(){
       const cc=cat(x.catId)||{name:''};
       return `<div class="mov" data-id="${x.id}"><div class="ic">💳</div><div class="t"><b>${esc(x.desc||cc.name)}</b><small>Compra ${dLabel(x.date)} → ${done?'<span class="paid">pagado ✓</span>':'se paga el <b>'+dLabel(dueOf(c,cut))+'</b>'}</small></div><div class="amt">${q(x.amount)}</div></div>`}).join(''):'<div class="empty" style="padding:16px">Aún no hay gastos con esta tarjeta.</div>')+`</div>`;
     if(buys.length>showN) h+=`<button class="btn sec2" data-more="${c.id}">Ver más</button>`;
+    if(d.adjFuture) h+=`<div class="hint" style="margin:6px 4px">Incluye ${q(d.adjFuture)} de saldo sin detalle (cuotas u otros cargos), del último cuadre con el banco.</div>`;
+    h+=`<button class="btn" data-cuadrar="${c.id}" style="margin-top:10px">🔄 Cuadrar con mi banco</button>`;
     h+=`<div class="btnrow"><button class="btn sec2" data-addcuotas="${c.id}">+ Cuotas que ya tengo</button><button class="btn sec2" data-editcard="${c.id}">Editar tarjeta</button></div>`;
   });
   h+=`<button class="btn sec2" id="addCard" style="margin-top:22px">+ Agregar otra tarjeta</button>`;
@@ -879,6 +882,7 @@ function vTarjetas(){
   $('#addCard').onclick=()=>openCard();
   document.querySelectorAll('[data-abono]').forEach(b=>b.onclick=()=>openPay(card(b.dataset.abono),!cardData(card(b.dataset.abono)).next));
   document.querySelectorAll('[data-editcard]').forEach(b=>b.onclick=()=>openCard(card(b.dataset.editcard)));
+  document.querySelectorAll('[data-cuadrar]').forEach(b=>b.onclick=()=>openCuadrar(card(b.dataset.cuadrar)));
   document.querySelectorAll('[data-addcuotas]').forEach(b=>b.onclick=()=>openCuotas(card(b.dataset.addcuotas)));
   document.querySelectorAll('[data-more]').forEach(b=>b.onclick=()=>{estTab[b.dataset.more+'_n']=(estTab[b.dataset.more+'_n']||25)+25;render()});
   document.querySelectorAll('.estado').forEach((box,k)=>{const c=S.cards[k];chipPick(box,'et',v=>{estTab[c.id]=v;render()})});
@@ -1237,6 +1241,63 @@ function openCuotas(c){
       save();closeSheet();render();toast(`✓ ${n} cuotas de ${q(a)} agregadas`);
     };
   },'#qd');
+}
+function openCuadrar(c){
+  const T=today();
+  const otros=S.cats.find(x=>x.type==='gas'&&/otros/i.test(x.name))||S.cats.find(x=>x.type==='gas');
+  // estado de la app SIN los ajustes anteriores de este cuadre (para poder repetirlo sin duplicar)
+  const lastCutOf=()=>{const d=cardData(c);return [...d.st].filter(s=>s.closed&&s.cut).pop()};
+  const baseState=()=>{
+    const keepM=S.movs, keepP=S.pays, keepF=c.adjFuture, L=lastCutOf();
+    S.movs=S.movs.filter(x=>!(x.adj&&x.cardId===c.id&&L&&x.date===L.cut));
+    S.pays=S.pays.filter(p=>!(p.adj&&p.cardId===c.id&&L&&p.date===L.cut));
+    c.adjFuture=0; const d=cardData(c); const L2=[...d.st].filter(s=>s.closed&&s.cut).pop();
+    const r={L:L2,pend:L2?L2.pending:0,owed:d.owed,credit:d.credit||0};
+    S.movs=keepM; S.pays=keepP; c.adjFuture=keepF; return r;
+  };
+  const B=baseState(), now=cardData(c), cash=balanceNow();
+  if(!B.L) return toast('Aún no hay un corte cerrado para cuadrar');
+  openSheet(`<h3 style="margin:0 0 4px">🔄 Cuadrar con mi banco</h3>
+    <div class="hint">Escribe lo que dice tu banca hoy. La app crea los ajustes para quedar igual, sin tocar tu presupuesto.</div>
+    <div class="card" style="margin:10px 0;padding:10px 14px;border:1px solid var(--line)">
+      <div class="kv"><span>Corte del ${dLabel(B.L.cut)} · paga el ${dLabel(B.L.due)}</span><b>${q(now.st.find(s=>s.cut===B.L.cut)?.pending||0)}</b></div>
+      <div class="kv"><span>Saldo total en la app</span><b>${q(now.owed)}</b></div>
+      <div class="kv"><span>Disponible en la app</span><b>${q(now.avail)}</b></div>
+      <div class="kv"><span>Tu cuenta en la app ("Tengo ahora")</span><b>${q(cash)}</b></div></div>
+    <label class="f">Pago de contado (vence ${dLabel(B.L.due)})</label><input class="t" id="bc" inputmode="decimal" placeholder="Ej. 3849.65">
+    <label class="f">Saldo al día (todo lo que debes hoy)</label><input class="t" id="bt" inputmode="decimal" placeholder="Opcional">
+    <label class="f">Saldo disponible de la tarjeta</label><input class="t" id="bd" inputmode="decimal" placeholder="Opcional (ajusta tu límite)">
+    <label class="f">Saldo de tu cuenta monetaria / débito</label><input class="t" id="bm" inputmode="decimal" placeholder="Opcional (ajusta 'Tengo ahora')">
+    <div class="alert" style="margin:12px 0 0"><div class="grow"><small>Se hará esto</small><div class="hint" id="cpv" style="color:var(--text)">Escribe al menos el pago de contado.</div></div></div>
+    <button class="btn" id="ok">Cuadrar</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+    const val=id=>{const v=$(id).value.trim();return v===''?null:num(v)};
+    const plan=()=>{
+      const bc=val('#bc'),bt=val('#bt'),bd=val('#bd'),bm=val('#bm'),out=[];
+      let dC=null,fut=null,lim=null,dM=null;
+      if(bc!==null){dC=r2(bc-B.pend+B.credit);out.push(Math.abs(dC)<0.005?'✓ El corte del '+dLabel(B.L.cut)+' ya cuadra.':(dC>0?`Agregar ${q(dC)} de compras no registradas al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`:`Restar ${q(-dC)} al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`))}
+      const newOwed=bc!==null?r2(B.owed-B.pend+bc):B.owed;
+      if(bt!==null){const base=newOwed;fut=r2(bt-base);out.push(Math.abs(fut)<0.005?'✓ El saldo total ya cuadra.':`Saldo sin detalle (cuotas u otros): ${q(fut)}.`)}
+      if(bd!==null){const tot=bt!==null?bt:r2(newOwed+(+c.adjFuture||0));lim=r2(tot+bd);out.push(`Límite de la tarjeta: ${q(lim)}.`)}
+      if(bm!==null){dM=r2(bm-cash);out.push(Math.abs(dM)<0.005?'✓ Tu cuenta ya cuadra.':`Ajustar tu cuenta ${dM>0?'+':''}${q(dM)} → "Tengo ahora" = ${q(bm)}.`)}
+      $('#cpv').innerHTML=out.length?out.join('<br>'):'Escribe al menos el pago de contado.';
+      return {dC,fut,lim,dM};
+    };
+    ['#bc','#bt','#bd','#bm'].forEach(x=>$(x).oninput=plan);
+    $('#cancel').onclick=closeSheet;
+    $('#ok').onclick=()=>{
+      const p=plan(); if(p.dC===null&&p.fut===null&&p.lim===null&&p.dM===null) return toast('Escribe al menos un dato del banco');
+      if(p.dC!==null){
+        S.movs=S.movs.filter(x=>!(x.adj&&x.cardId===c.id&&x.date===B.L.cut));
+        S.pays=S.pays.filter(x=>!(x.adj&&x.cardId===c.id&&x.date===B.L.cut));
+        if(p.dC>0.004) S.movs.push({id:uid(),date:B.L.cut,desc:'Ajuste de corte (compras no registradas)',catId:otros.id,amount:p.dC,method:'Crédito',cardId:c.id,adj:true});
+        else if(p.dC<-0.004) S.pays.push({id:uid(),cardId:c.id,date:B.L.cut,amount:-p.dC,adj:true});
+      }
+      if(p.fut!==null) c.adjFuture=p.fut;
+      if(p.lim!==null&&p.lim>0) c.limit=p.lim;
+      if(p.dM!==null&&Math.abs(p.dM)>0.004){if(!S.bal)S.bal={start:T};S.adj.push({date:T,amount:p.dM})}
+      save();closeSheet();render();toast('✓ Cuadrado con tu banco');
+    };
+  },'#bc');
 }
 function openPay(c,abono){
   const d=cardData(c), T=today();
