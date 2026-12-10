@@ -1266,7 +1266,7 @@ function openCuadrar(c){
       <div class="kv"><span>Tu cuenta en la app ("Tengo ahora")</span><b>${q(cash)}</b></div></div>
     <label class="f">Pago de contado (vence ${dLabel(B.L.due)})</label><input class="t" id="bc" inputmode="decimal" placeholder="Ej. 3849.65">
     <label class="f">Saldo al día (todo lo que debes hoy)</label><input class="t" id="bt" inputmode="decimal" placeholder="Opcional">
-    <label class="f">Saldo disponible de la tarjeta</label><input class="t" id="bd" inputmode="decimal" placeholder="Opcional (ajusta tu límite)">
+    <label class="f">Límite de crédito (el que dice tu banco)</label><input class="t" id="bd" inputmode="decimal" value="${c.limit||''}">
     <label class="f">Saldo de tu cuenta monetaria / débito</label><input class="t" id="bm" inputmode="decimal" placeholder="Opcional (ajusta 'Tengo ahora')">
     <div class="alert" style="margin:12px 0 0"><div class="grow"><small>Se hará esto</small><div class="hint" id="cpv" style="color:var(--text)">Escribe al menos el pago de contado.</div></div></div>
     <button class="btn" id="ok">Cuadrar</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
@@ -1277,7 +1277,9 @@ function openCuadrar(c){
       if(bc!==null){dC=r2(bc-B.pend+B.credit);out.push(Math.abs(dC)<0.005?'✓ El corte del '+dLabel(B.L.cut)+' ya cuadra.':(dC>0?`Agregar ${q(dC)} de compras no registradas al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`:`Restar ${q(-dC)} al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`))}
       const newOwed=bc!==null?r2(B.owed-B.pend+bc):B.owed;
       if(bt!==null){const base=newOwed;fut=r2(bt-base);out.push(Math.abs(fut)<0.005?'✓ El saldo total ya cuadra.':`Saldo sin detalle (cuotas u otros): ${q(fut)}.`)}
-      if(bd!==null){const tot=bt!==null?bt:r2(newOwed+(+c.adjFuture||0));lim=r2(tot+bd);out.push(`Límite de la tarjeta: ${q(lim)}.`)}
+      const totF=bt!==null?bt:r2(newOwed+(+c.adjFuture||0));
+      if(bd!==null&&Math.abs(bd-(+c.limit||0))>0.004){lim=bd;out.push(`Cambiar el límite de ${q(c.limit||0)} a ${q(lim)}.`)}
+      if(bc!==null||bt!==null||lim!==null){const L=lim!==null?lim:(+c.limit||0);out.push(`Disponible en la app quedará en <b>${q(L-totF)}</b>. Si tu banco muestra menos, la diferencia son compras en tránsito: regístralas cuando las identifiques.`)}
       if(bm!==null){dM=r2(bm-cash);out.push(Math.abs(dM)<0.005?'✓ Tu cuenta ya cuadra.':`Ajustar tu cuenta ${dM>0?'+':''}${q(dM)} → "Tengo ahora" = ${q(bm)}.`)}
       $('#cpv').innerHTML=out.length?out.join('<br>'):'Escribe al menos el pago de contado.';
       return {dC,fut,lim,dM};
@@ -1293,7 +1295,7 @@ function openCuadrar(c){
         else if(p.dC<-0.004) S.pays.push({id:uid(),cardId:c.id,date:B.L.cut,amount:-p.dC,adj:true});
       }
       if(p.fut!==null) c.adjFuture=p.fut;
-      if(p.lim!==null&&p.lim>0) c.limit=p.lim;
+      if(p.lim!==null&&p.lim>0&&p.lim<1e7) c.limit=p.lim;
       if(p.dM!==null&&Math.abs(p.dM)>0.004){if(!S.bal)S.bal={start:T};S.adj.push({date:T,amount:p.dM})}
       save();closeSheet();render();toast('✓ Cuadrado con tu banco');
     };
