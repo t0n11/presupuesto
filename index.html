@@ -304,7 +304,7 @@ async function persist(){
   const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},KEY,new TextEncoder().encode(JSON.stringify(S)));
   localStorage.setItem(LS.enc,JSON.stringify({iv:b64(iv),ct:b64(ct)}));
 }
-const save=()=>persist().catch(()=>toast('No se pudo guardar'));
+const save=()=>{try{normalizePosts()}catch(e){}return persist().catch(()=>toast('No se pudo guardar'))};
 async function tryUnlock(pin){
   const key=await deriveKey(pin,unb64(meta.salt));
   const blob=JSON.parse(localStorage.getItem(LS.enc));
@@ -364,7 +364,7 @@ function migrateRes(d){
     d.movs.forEach(x=>{if(x.resId===r.id){x.qid=qid;delete x.resId}})});
   d.res=[];
 }
-function shape(d){d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.res??=[];d.resM??={};d.quick??=[];d.adj??=[];d.bal??=null;d.qOver??={};d.ap??={url:'',token:'',seen:{},map:{},cardMap:{},inbox:[]};d.rule??={Necesidad:50,Deseo:30,Ahorro:20};migrateRes(d);return d}
+function shape(d){if(!d.v32&&d.movs){d.movs.forEach(x=>{if(!x.pend)x.k=1});d.v32=1}d.cards??=[];d.pays??=[];d.fixed??=[];d.fixedGen??={};d.goals??=[];d.res??=[];d.resM??={};d.quick??=[];d.adj??=[];d.bal??=null;d.qOver??={};d.ap??={url:'',token:'',seen:{},map:{},cardMap:{},inbox:[]};d.rule??={Necesidad:50,Deseo:30,Ahorro:20};migrateRes(d);return d}
 function startingData(){let d=null;try{d=JSON.parse(localStorage.getItem(LS.legacy))}catch(e){};return shape(d&&d.cats?d:defaults())}
 
 const now=new Date(); let presMode='mes', Y=now.getFullYear(), M=now.getMonth(), view='inicio', planTab='proy', searchQ='';
@@ -395,6 +395,24 @@ function genFixed(){
 
 /* ================== tarjetas: ciclos de corte y pago ================== */
 const cutOf=(c,y,m)=>isoOf(y,m,c.cut);
+const postKey=x=>x.post||x.date;
+const isCardBuy=x=>x&&x.method==='Crédito'&&x.cardId&&!x.adj&&!x.g&&!x.pend;
+function isFrozen(c,cut){return !!((c.frozen&&c.frozen[cut])||S.movs.some(x=>x.adj&&x.cardId===c.id&&x.date===cut)||S.pays.some(p=>p.adj&&p.cardId===c.id&&p.date===cut))}
+function frozenCutFor(cid,iso){const c=card(cid);if(!c||!c.cut||!iso)return null;const cut=nextCutOnOrAfter(c,iso);return cut<today()&&isFrozen(c,cut)?cut:null}
+function shiftAdj(cid,cut,delta){
+  const m=S.movs.find(x=>x.adj&&x.cardId===cid&&x.date===cut), p=S.pays.find(x=>x.adj&&x.cardId===cid&&x.date===cut);
+  const net=r2((m?m.amount:0)-(p?p.amount:0)+delta);
+  if(net>=0){if(m)m.amount=net;else{const o=S.cats.find(x=>x.type==='gas'&&/otros/i.test(x.name))||S.cats.find(x=>x.type==='gas');S.movs.push({id:uid(),date:cut,desc:'Ajuste de corte (compras no registradas)',catId:o.id,amount:net,method:'Crédito',cardId:cid,adj:true,k:1})}
+    if(p)S.pays=S.pays.filter(x=>x!==p)}
+  else{if(p)p.amount=-net;else S.pays.push({id:uid(),cardId:cid,date:cut,amount:-net,adj:true});if(m)S.movs=S.movs.filter(x=>x!==m)}
+}
+// mantiene el corte cuadrado igual al banco cuando una compra sale, entra o cambia de monto
+function rebal(was,now){
+  if(isCardBuy(was)){const fc=frozenCutFor(was.cardId,postKey(was));if(fc)shiftAdj(was.cardId,fc,+was.amount)}
+  if(isCardBuy(now)){const fc=frozenCutFor(now.cardId,postKey(now));if(fc)shiftAdj(now.cardId,fc,-now.amount)}
+}
+// compras nuevas con fecha dentro de un corte ya cuadrado: el banco las cobra en el siguiente
+function normalizePosts(){if(!S)return;S.movs.forEach(x=>{if(x.k)return;if(x.pend)return;x.k=1;if(!isCardBuy(x)||x.post)return;const fc=frozenCutFor(x.cardId,x.date);if(fc)x.post=addDays(fc,1)})}
 function nextCutOnOrAfter(c,iso){const [y,m]=iso.split('-').map(Number);const x=cutOf(c,y,m-1);return x>=iso?x:cutOf(c,y,m)}
 function nextCutAfter(c,iso){const [y,m]=iso.split('-').map(Number);const x=cutOf(c,y,m-1);return x>iso?x:cutOf(c,y,m)}
 function prevCutOf(c,cutIso){const [y,m]=cutIso.split('-').map(Number);return cutOf(c,y,m-2)}
@@ -408,7 +426,7 @@ function cardData(c){
   const st=[];
   for(let k=first;k<=last;){st.push({cut:k,prev:prevCutOf(c,k),due:dueOf(c,k),real:0,proj:0,items:[]});const [y,m]=k.split('-').map(Number);k=cutOf(c,y,m)}
   const find=d=>st.find(s=>d>s.prev&&d<=s.cut);
-  movs.forEach(x=>{const s=find(x.date);if(s){s.real+=x.amount;s.items.push(x)}});
+  movs.forEach(x=>{const s=find(postKey(x));if(s){s.real+=x.amount;s.items.push(x)}});
   S.movs.filter(x=>x.pend&&x.cardId===c.id&&x.method==='Crédito').forEach(x=>{const s=find(x.date);if(s)s.proj+=x.amount});
   if(c.initCycle>0&&c.initCycleCut){const s=st.find(s=>s.cut===c.initCycleCut);if(s)s.real+=c.initCycle}
   S.fixed.filter(f=>f.active&&f.method==='Crédito'&&f.cardId===c.id).forEach(f=>{
@@ -683,11 +701,12 @@ async function fetchAP(force){
   try{
     const r=await fetch(apUrl('&t='+Date.now()),{cache:'no-store'}); const j=await r.json();
     if(!j.ok) throw new Error(j.error==='token'?'La clave no coincide con la del script':'Respuesta inválida');
-    apErr=''; let n=0;
+    apErr=''; let n=0, dup=0;
     (j.items||[]).forEach(it=>{if(!it.id||S.ap.seen[it.id]||S.ap.inbox.some(x=>x.id===it.id))return;const a=num(it.amount);if(!(a>0)&&it.kind!=='sms')return;
-      if(it.kind==='sms'){const sm=parseSMS(it.text||'',it.ts);if(!sm||!(sm.amount>0))return;S.ap.inbox.push({id:it.id,ts:it.ts,kind:'sms',amount:sm.amount,dir:sm.dir,date:sm.date,text:String(it.text||'').slice(0,300),merchant:sm.dir==='in'?'Depósito a tu cuenta':'Débito de tu cuenta'});n++;return}
+      if(it.kind==='sms'){const sm=parseSMS(it.text||'',it.ts);if(!sm||!(sm.amount>0))return;S.ap.auth=S.ap.auth||{};const au=(String(it.text||'').match(/Autorizaci[oó]n\s*(\d{4,})/i)||[])[1];if(au&&S.ap.auth[au]){S.ap.seen[it.id]=1;dup=1;return}if(au)S.ap.auth[au]=1;S.ap.inbox.push({id:it.id,ts:it.ts,kind:'sms',amount:sm.amount,dir:sm.dir,date:sm.date,text:String(it.text||'').slice(0,300),merchant:sm.dir==='in'?'Depósito a tu cuenta':'Débito de tu cuenta'});n++;return}
       S.ap.inbox.push({id:it.id,ts:it.ts,amount:a,merchant:cleanMerchant(it.merchant),card:String(it.card||'')});n++});
     S.ap.inbox.forEach(x=>{const c=cleanMerchant(x.merchant);if(c!==x.merchant){x.merchant=c;n=n||0}});
+    if(dup&&!n)save();
     if(n){save();if(view==='inicio')render();toast(`📥 ${n} movimiento(s) nuevo(s) por registrar`)}
     return {ok:true,count:(j.items||[]).length,nuevos:n};
   }catch(e){apErr=e.message||'Sin conexión';return {ok:false,error:apErr}}
@@ -937,7 +956,7 @@ function openQuick(qi){
 let estTab={};
 const byRecent=(a,b)=>{const T=today(),fa=a.date>T,fb=b.date>T;if(fa!==fb)return fa?1:-1;return b.date.localeCompare(a.date)||String(b.apTs||'').localeCompare(String(a.apTs||''))||b.id.localeCompare(a.id)};
 function stmtItemRow(x){const c=cat(x.catId)||{name:''};const T=today();
-  return `<div class="mov" data-id="${x.id}"><div class="ic">${x.g?'🧾':'💳'}</div><div class="t"><b>${esc(x.desc||c.name)}${x.date>T?'<span class="tag">programado</span>':''}</b><small>${dLabel(x.date)} · ${esc(c.name)}</small></div><div class="amt">${q(x.amount)}</div></div>`}
+  return `<div class="mov" data-id="${x.id}"><div class="ic">${x.g?'🧾':'💳'}</div><div class="t"><b>${esc(x.desc||c.name)}${x.date>T?'<span class="tag">programado</span>':''}</b><small>${dLabel(x.date)} · ${esc(c.name)}${x.post?' · ➡️ cobrada en este corte':''}</small></div><div class="amt">${q(x.amount)}</div></div>`}
 function abonoRow(p){return `<div class="mov abono" data-pay="${p.id}"><div class="ic">💵</div><div class="t"><b>Abono<span class="tag ab">pago a tarjeta</span></b><small>${dLabel(p.date)} · ${p.sms?'desde tu cuenta (SMS)':'desde tu cuenta'}</small></div><div class="amt">−${q(p.amount)}</div></div>`}
 const cardAbonos=(c,from,to)=>S.pays.filter(p=>p.cardId===c.id&&!p.adj&&p.date>from&&p.date<=to);
 function vTarjetas(){
@@ -1259,6 +1278,9 @@ function openAdd(edit,opt={}){
       ${rep?'<div class="hint">Aparecerá en tus Pendientes cada mes el mismo día. Lo puedes pausar o quitar en Presupuesto → Pagos fijos.</div>':''}`:''}
     ${edit&&edit.fixedId?'<div class="hint" style="margin-top:6px">🔁 Este pendiente se repite cada mes. Para cambiar el monto de los próximos meses o quitarlo, ve a Presupuesto → Pagos fijos.</div>':''}
     <button class="btn" id="ok">${edit?'Guardar cambios':pend?'Agregar a pendientes':'Agregar'}</button>
+    ${(()=>{if(!isCardBuy(edit))return '';const c=card(edit.cardId);if(!c||!c.cut)return '';const cut=nextCutOnOrAfter(c,postKey(edit));
+      if(edit.post)return `<div class="hint" style="margin-top:10px">➡️ El banco la cobra en el corte del ${dLabel(nextCutOnOrAfter(c,edit.post))}. <u id="unpost">Regresarla a su corte</u></div>`;
+      return cut<today()?`<button class="btn sec2" id="topost">➡️ El banco la cobró en el siguiente corte</button>`:''})()}
     ${edit&&edit.pend?`<button class="btn" id="mkdone" style="background:var(--inc)">✓ Marcar como ${type==='ing'?'recibido':'pagado'} hoy</button>`:''}
     ${edit?(edit.g?`<button class="btn del" id="rm">Borrar solo esta cuota</button><button class="btn del" id="rmAll">Borrar toda la compra en cuotas</button>`:'<button class="btn del" id="rm">Borrar movimiento</button>'):''}
     <button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
@@ -1278,9 +1300,11 @@ function openAdd(edit,opt={}){
       chipPick(sh,'nc',v=>{nC=+v;info()});
       $('#amt').oninput=info; $('#date').onchange=info; info();
       $('#cancel').onclick=closeSheet;
+      $('#topost')&&($('#topost').onclick=()=>{const c=card(edit.cardId),was={...edit};edit.post=addDays(nextCutOnOrAfter(c,edit.date),1);rebal(was,edit);save();closeSheet();render();toast('➡️ Pasó al siguiente corte')});
+      $('#unpost')&&($('#unpost').onclick=()=>{const was={...edit};delete edit.post;rebal(was,edit);save();closeSheet();render();toast('Regresó a su corte')});
       $('#mkdone')&&($('#mkdone').onclick=()=>{closeSheet();markDone({kind:'mov',x:edit,inc:type==='ing'})});
       if(edit){
-        $('#rm').onclick=()=>{if(confirm(edit.g?'¿Borrar solo esta cuota?':'¿Borrar este movimiento?')){S.movs=S.movs.filter(m=>m.id!==edit.id);save();closeSheet();render();toast('Borrado')}};
+        $('#rm').onclick=()=>{if(confirm(edit.g?'¿Borrar solo esta cuota?':'¿Borrar este movimiento?')){rebal(edit,null);S.movs=S.movs.filter(m=>m.id!==edit.id);save();closeSheet();render();toast('Borrado')}};
         $('#rmAll')&&($('#rmAll').onclick=()=>{const n=S.movs.filter(m=>m.g===edit.g).length;if(confirm(`¿Borrar las ${n} cuotas de esta compra?`)){S.movs=S.movs.filter(m=>m.g!==edit.g);save();closeSheet();render();toast('Compra borrada')}});
       }
       $('#ok').onclick=()=>{
@@ -1290,7 +1314,9 @@ function openAdd(edit,opt={}){
         const date=$('#date').value; if(!date) return toast('Elige una fecha');
         if(method==='Crédito'&&!card(cardId)) return toast('Registra o elige una tarjeta');
         const desc=$('#desc').value.trim(); const cid=method==='Crédito'?cardId:null;
+        const was=edit?{...edit}:null;
         if(edit){let nd=desc;if(edit.g){nd=edit.desc;if(desc&&desc!==edit.base){nd=edit.desc.replace(edit.base,desc);edit.base=desc}}Object.assign(edit,{date,desc:nd,catId,amount,method,cardId:cid,qid:type==='gas'?resId:null,pend})}
+        if(edit){if(was.date!==edit.date)delete edit.post;edit.k=1;rebal(was,edit)}
         else if(method==='Crédito'&&nC>1&&!pend){
           const c=card(cid), g=uid(), base=desc||cat(catId).name; let cut=nextCutOnOrAfter(c,date); const each=r2(Math.floor(amount/nC*100)/100);
           for(let i=0;i<nC;i++){const a=i===nC-1?r2(amount-each*(nC-1)):each;
@@ -1393,6 +1419,11 @@ function openCuadrar(c){
     S.movs=keepM; S.pays=keepP; c.adjFuture=keepF; return r;
   };
   const B=baseState(), now=cardData(c), cash=balanceNow();
+  // simula el resultado de un ajuste para que el corte quede exactamente como el banco
+  const trial=dC=>{const keepM=S.movs,keepP=S.pays,cut=B.L.cut;
+    S.movs=S.movs.filter(x=>!(x.adj&&x.cardId===c.id&&x.date===cut));S.pays=S.pays.filter(p=>!(p.adj&&p.cardId===c.id&&p.date===cut));
+    if(dC>0.004)S.movs=[...S.movs,{id:'_t',date:cut,amount:dC,method:'Crédito',cardId:c.id,adj:true,catId:''}];else if(dC<-0.004)S.pays=[...S.pays,{id:'_t',cardId:c.id,date:cut,amount:-dC,adj:true}];
+    const d=cardData(c),L=d.st.find(s=>s.cut===cut);S.movs=keepM;S.pays=keepP;return {pend:L?L.pending:0,owed:d.owed}};
   if(!B.L) return toast('Aún no hay un corte cerrado para cuadrar');
   openSheet(`<h3 style="margin:0 0 4px">🔄 Cuadrar con mi banco</h3>
     <div class="hint">Escribe lo que dice tu banca hoy. La app crea los ajustes para quedar igual, sin tocar tu presupuesto.</div>
@@ -1411,8 +1442,8 @@ function openCuadrar(c){
     const plan=()=>{
       const bc=val('#bc'),bt=val('#bt'),bd=val('#bd'),bm=val('#bm'),out=[];
       let dC=null,fut=null,lim=null,dM=null;
-      if(bc!==null){dC=r2(bc-B.pend+B.credit);out.push(Math.abs(dC)<0.005?'✓ El corte del '+dLabel(B.L.cut)+' ya cuadra.':(dC>0?`Agregar ${q(dC)} de compras no registradas al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`:`Restar ${q(-dC)} al corte del ${dLabel(B.L.cut)} → pagar ${q(bc)} el ${dLabel(B.L.due)}.`))}
-      const newOwed=bc!==null?r2(B.owed-B.pend+bc):B.owed;
+      if(bc!==null){dC=r2(bc-B.pend+B.credit);for(let k=0;k<6;k++){const t=trial(dC);const e=r2(bc-t.pend);if(Math.abs(e)<0.005)break;dC=r2(dC+e)}const cur=r2(now.st.find(s=>s.cut===B.L.cut)?.pending||0);out.push(Math.abs(bc-cur)<0.005?'✓ El corte del '+dLabel(B.L.cut)+' ya cuadra.':`Corte del ${dLabel(B.L.cut)}: pasa de ${q(cur)} a <b>${q(bc)}</b> (pagar antes del ${dLabel(B.L.due)}).`)}
+      const newOwed=bc!==null?trial(dC).owed:B.owed;
       if(bt!==null){const base=newOwed;fut=r2(bt-base);out.push(Math.abs(fut)<0.005?'✓ El saldo total ya cuadra.':`Saldo sin detalle (cuotas u otros): ${q(fut)}.`)}
       const totF=bt!==null?bt:r2(newOwed+(+c.adjFuture||0));
       if(bd!==null&&Math.abs(bd-(+c.limit||0))>0.004){lim=bd;out.push(`Cambiar el límite de ${q(c.limit||0)} a ${q(lim)}.`)}
@@ -1426,6 +1457,7 @@ function openCuadrar(c){
     $('#ok').onclick=()=>{
       const p=plan(); if(p.dC===null&&p.fut===null&&p.lim===null&&p.dM===null) return toast('Escribe al menos un dato del banco');
       if(p.dC!==null){
+        c.frozen=c.frozen||{};c.frozen[B.L.cut]=1;
         S.movs=S.movs.filter(x=>!(x.adj&&x.cardId===c.id&&x.date===B.L.cut));
         S.pays=S.pays.filter(x=>!(x.adj&&x.cardId===c.id&&x.date===B.L.cut));
         if(p.dC>0.004) S.movs.push({id:uid(),date:B.L.cut,desc:'Ajuste de corte (compras no registradas)',catId:otros.id,amount:p.dC,method:'Crédito',cardId:c.id,adj:true});
