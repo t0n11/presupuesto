@@ -236,6 +236,21 @@ details.set.danger summary{color:var(--accent)}
 .tag.ab{background:var(--okbg);color:var(--ok)}
 .subtot{white-space:nowrap;font-size:13px;color:var(--muted);text-align:right;margin-top:2px}
 .subtot.ok{color:var(--ok)}
+.qbar{display:block;width:78%;height:4px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:5px}
+.qbar i{display:block;height:100%;border-radius:3px}
+.qleft{font-size:10.5px;color:var(--muted);font-weight:500;margin-top:3px}
+.qleft.over{color:var(--accent)}
+.donut{display:flex;align-items:center;gap:14px}
+.donut svg{flex:0 0 104px;width:104px;height:104px}
+.legend{flex:1;min-width:0}
+.legend .r{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13.5px}
+.legend .r i{width:10px;height:10px;border-radius:3px;flex:0 0 10px}
+.legend .r span{flex:1;min-width:0;line-height:1.2}
+.legend .r b{font-weight:700;white-space:nowrap}
+.delta{font-size:11.5px;margin-left:2px;font-weight:600;min-width:42px;text-align:right}
+.delta.up{color:var(--accent)}.delta.dn{color:var(--ok)}
+.cmp{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--bg);font-size:14px}
+.subhead{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:6px}
 </style>
 </head>
 <body>
@@ -557,6 +572,7 @@ function vResumen(){
     <div class="bar" style="background:rgba(255,255,255,.25);height:10px"><i style="width:${pct*100}%;background:#fff"></i></div>
     <div class="row3" style="margin-top:10px"><div><span class="lbl">Gastado</span><b>${q(B.spent)}</b></div><div><span class="lbl">${over?'Te pasaste':'Me queda para gastar'}</span><b>${q(Math.abs(B.left))}</b></div></div>
     ${B.inc?`<div class="lbl" style="margin-top:10px">Ingreso esperado ${q0(B.inc)} → si cumples el plan te sobran <b>${q0(B.inc-B.plan)}</b></div>`:''}</div>`;
+  h+=monthSummary(m);
   h+=`<div class="sec">🍽 Día a día (tus botones)</div><div class="card" id="catcard">`;
   h+=B.qs.length?B.qs.map(({qi,i})=>{
     if(!qi.freq) return `<div class="cat" data-qe="${qi.id}"><div class="l"><span class="n">${esc(qi.name)}</span><b>${q(qi.amount)}</b></div>
@@ -571,8 +587,11 @@ function vResumen(){
       ${tip?`<div class="hint" style="margin-top:4px">${tip}</div>`:''}</div>`}).join('')
     :`<div class="hint">Aquí aparecen solos los botones de gasto rápido que creas en Inicio.</div>`;
   h+=`<div class="hint help" style="margin-top:10px">Son los mismos botones de Inicio. Toca uno para ver sus pagos o configurarlo.</div></div>`;
-  h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card fxcard">`+(B.fx.length?B.fx.map(o=>`<div class="kv fxrow ${o.done?'fxok':'fxpend'}" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
-      <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`).join(''):'<div class="hint">Aquí aparecen solos tus pendientes mensuales 🔁.</div>')+`<div class="hint help" style="margin-top:10px">Son los mismos pendientes 🔁 de Inicio. Se crean en Inicio con "+ Pendiente → 🔁 Cada mes". Toca uno para cambiar su monto o pausarlo.</div></div>`;
+  const fxN=B.fx.filter(o=>!o.f.sub), fxS=B.fx.filter(o=>o.f.sub), FXROW=o=>`<div class="kv fxrow ${o.done?'fxok':'fxpend'}" data-fx="${o.f.id}"><div><b>${esc(o.f.desc)}</b><small>Día ${o.f.day} · ${o.f.method==='Crédito'?'💳 '+esc(cardName(card(o.f.cardId))):o.f.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></div>
+      <div style="text-align:right"><b>${q(o.plan)}</b><br><small class="pill ${o.done?'Completo':'Cuidado'}" style="display:inline-block;margin-top:4px">${o.done?'Pagado ✓':'Pendiente'}</small></div></div>`;
+  if(fxN.length||!fxS.length) h+=`<div class="sec">📌 Pagos fijos del mes</div><div class="card fxcard">`+(fxN.length?fxN.map(FXROW).join(''):'<div class="hint">Aquí aparecen solos tus pendientes mensuales 🔁.</div>')+`<div class="hint help" style="margin-top:10px">Son los mismos pendientes 🔁 de Inicio. Se crean en Inicio con "+ Pendiente → 🔁 Cada mes". Toca uno para cambiar su monto o pausarlo.</div></div>`;
+  if(fxS.length){const tot=fxS.reduce((a,o)=>a+o.plan,0);
+    h+=`<div class="sec">📺 Suscripciones</div><div class="card fxcard"><div class="subhead"><div><b>${q(tot)} al mes</b><small class="lbl" style="display:block">${q0(tot*12)} al año · ${fxS.length} suscripci${fxS.length===1?'ón':'ones'}</small></div></div>`+fxS.map(FXROW).join('')+`</div>`}
   if(B.cu.length) h+=`<div class="sec">💳 Cuotas de tarjeta</div><div class="card">`+B.cu.map(o=>`<div class="kv"><div><b>${esc(o.x.base||o.x.desc)}</b><small>Se carga el ${dLabel(o.x.date)} · ${esc(cardName(card(o.x.cardId)))}</small></div><b>${q(o.plan)}</b></div>`).join('')+`</div>`;
   h+=`<div class="sec">❓ No planeado</div><div class="card"><div class="kv" style="padding-top:0"><div><b>${q(B.npT)}</b><small>Lo que gastaste fuera del plan (sin límite)</small></div></div>`+
     B.np.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`<div class="kv mov" data-id="${x.id}" style="padding:8px 0"><div><span>${esc(x.desc||cat(x.catId)?.name)}</span><small>${dLabel(x.date)} · ${payLabel(x)}</small></div><span>${q(x.amount)}</span></div>`).join('')+`</div>`;
@@ -583,6 +602,26 @@ function vResumen(){
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
 }
 
+const PAL=['#E5484D','#3B82F6','#F5A524','#22C55E','#A855F7','#14B8A6','#EC4899','#94A3B8'];
+function spentByCat(m,uptoDay){const out={};S.movs.forEach(x=>{if(x.pend||x.adj||ymOf(x.date)!==m||x.date>today())return;if(uptoDay&&+x.date.slice(8,10)>uptoDay)return;const c=cat(x.catId);if(!c||c.type!=='gas')return;out[c.id]=(out[c.id]||0)+x.amount});return out}
+function monthSummary(m){
+  const T=today(), cur=ymOf(T)===m, upto=cur?+T.slice(8,10):0, pm=ymAdd(m,-1), [py,pmm]=pm.split('-').map(Number);
+  const now=spentByCat(m), prev=spentByCat(pm,upto);
+  const tot=Object.values(now).reduce((a,b)=>a+b,0), ptot=Object.values(prev).reduce((a,b)=>a+b,0);
+  if(tot<0.004) return '';
+  let rows=Object.entries(now).sort((a,b)=>b[1]-a[1]).map(([id,v])=>({id,v,name:cat(id)?.name||'Otros'}));
+  if(rows.length>7){const rest=rows.slice(6);rows=rows.slice(0,6);rows.push({id:'_o',v:rest.reduce((a,r)=>a+r.v,0),name:'Otras',ids:rest.map(r=>r.id)})}
+  const R=46,C=2*Math.PI*R; let off=0;
+  const arcs=rows.map((r,k)=>{const len=r.v/tot*C;const a=`<circle r="${R}" cx="60" cy="60" fill="none" stroke="${PAL[k%PAL.length]}" stroke-width="16" stroke-dasharray="${Math.max(len-1.5,0.1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"/>`;off+=len;return a}).join('');
+  const pv=r=>r.ids?r.ids.reduce((a,i)=>a+(prev[i]||0),0):(prev[r.id]||0);
+  const dl=r=>{const p=pv(r);if(p<1)return '<span class="delta"></span>';const d=(r.v-p)/p*100;if(Math.abs(d)<5)return '<span class="delta"></span>';return `<span class="delta ${d>0?'up':'dn'}">${d>0?'▲':'▼'}${Math.round(Math.abs(d))}%</span>`};
+  let cmp='';
+  if(ptot>=1){const d=(tot-ptot)/ptot*100, mes=MESES[pmm-1].toLowerCase();
+    cmp=Math.abs(d)<3?`Vas casi igual que ${cur?'a esta altura de ':'en '}${mes}.`:d<0?`👍 Llevas <b>${Math.round(-d)}% menos</b> que ${cur?'a esta altura de ':'en '}${mes} (${q0(ptot)}).`:`⚠️ Llevas <b>${Math.round(d)}% más</b> que ${cur?'a esta altura de ':'en '}${mes} (${q0(ptot)}).`}
+  return `<div class="sec">📊 En qué se fue tu dinero</div><div class="card"><div class="donut"><svg viewBox="0 0 120 120" width="120" height="120">${arcs}<text x="60" y="56" text-anchor="middle" font-size="10" fill="var(--muted)">Gastado</text><text x="60" y="72" text-anchor="middle" font-size="14" font-weight="800" fill="var(--text)">${q0(tot)}</text></svg>
+    <div class="legend">${rows.map((r,k)=>`<div class="r"><i style="background:${PAL[k%PAL.length]}"></i><span>${esc(r.name)}</span><b>${Math.round(r.v/tot*100)}%</b>${dl(r)}</div>`).join('')}</div></div>
+    ${cmp?`<div class="cmp">${cmp}</div>`:''}<div class="hint help" style="margin-top:8px">Incluye todo lo que gastaste este mes, con cuenta, efectivo o tarjeta. Las flechas comparan cada categoría con el mes anterior${cur?' hasta el mismo día':''}.</div></div>`;
+}
 function movRow(x){
   const c=cat(x.catId)||{name:'(categoría borrada)',type:'gas'};const inc=c.type==='ing';const T=today();
   const tags=(x.pend?'<span class="tag">pendiente</span>':(x.date>T?'<span class="tag">programado</span>':''))+(x.fixedId?'<span class="tag">fijo</span>':'');
@@ -776,6 +815,11 @@ function markDone(it){
   undoable(`✓ ${it.inc?'Recibido':'Pagado'}: ${x.desc||cat(x.catId).name} ${q(x.amount)}`,()=>{x.pend=true;x.date=prev.date;delete x.planned});
 }
 function quickItems(){return S.quick}
+function qBtnInfo(qi){const ic=qi.method==='Crédito'?'💳':qi.method==='Efectivo'?'💵':'🏦';
+  if(!qi.freq||qi.freq==='libre') return `<small class="qleft">${ic} ${qi.method==='Crédito'?'Tarjeta':qi.method==='Efectivo'?'Efectivo':'Cuenta'}</small>`;
+  const i=qInfo(qi,ymOf(today())), p=i.plan?Math.min(i.spent/i.plan,1):0, over=i.left<-0.004;
+  const col=over?'var(--accent)':p>=.8?'var(--warnbar)':'var(--okbar)';
+  return `<span class="qbar"><i style="width:${p*100}%;background:${col}"></i></span><small class="qleft ${over?'over':''}">${ic} ${over?'te pasaste '+q0(-i.left):'quedan '+q0(i.left)}</small>`}
 function quickTap(qi){
   const m0=ymOf(today()), i=qInfo(qi,m0); let pk=payKey(qi.method,qi.cardId); if(pk.startsWith('card:')&&!card(pk.slice(5)))pk='Débito';
   const info=(qi.freq||'libre')!=='libre'?`<div class="alert" style="margin:10px 0 0"><div class="grow"><small>Presupuesto de ${esc(qi.name)} en ${MESES[+m0.slice(5)-1]}</small>
@@ -803,6 +847,7 @@ function vInicio(){
   const fin=r2(now+inn-out-cardOut-rl);
   let h='';
   if(S.ap.inbox.length) h+=`<div class="alert soon" id="apIn"><div class="grow"><small>📥 Apple Pay y banco</small><div class="big2">${S.ap.inbox.length} movimiento${S.ap.inbox.length===1?'':'s'} por registrar</div><small>${q(S.ap.inbox.reduce((a,x)=>a+x.amount,0))} · toca para revisar</small></div><button>Revisar</button></div>`;
+  const ss=subsSoon(); if(ss.length) h+=`<div class="alert soon"><div class="grow"><small>📺 Suscripción${ss.length>1?'es':''} por cobrarse</small>${ss.map(o=>{const n=daysTo(o.d);return `<div style="font-weight:700;margin-top:2px">${esc(o.f.desc)} · ${q(o.f.amount)} <span style="font-weight:500;color:var(--muted)">${n===0?'hoy':n===1?'mañana':'en 2 días'}</span></div>`}).join('')}<small>Si ya no la usas, cancélala antes.</small></div></div>`;
   if(!S.bal) h+=`<div class="card" id="setbal"><b>Para empezar 👋</b><div class="hint" style="margin:4px 0 8px">¿Cuánto dinero tienes hoy, sumando tu cuenta y tu efectivo? Desde aquí la app lleva tu saldo real.</div>
     <div class="grid2"><input class="t" id="sbv" inputmode="decimal" placeholder="Q0.00"><button class="btn" id="sbok" style="margin:0">Guardar</button></div></div>`;
   h+=`<div class="card hero" id="saldos"><div class="duo">
@@ -814,14 +859,14 @@ function vInicio(){
   // pendientes
   h+=`<div class="sec">Pendientes</div><div class="card" id="pendcard" style="padding:6px 16px">`;
   h+=P.length?P.map((it,k)=>{const dd=daysTo(it.date);const when=dd<0?`<small class="late">Atrasado ${-dd} día(s)</small>`:dd===0?'<small class="late">Hoy</small>':dd===1?'<small>Mañana</small>':`<small>${dLabel(it.date)}${dd<=5&&it.kind==='card'?' · faltan '+dd+' días':''}</small>`;
-    const extra=`<small style="display:block;color:var(--muted)">${esc(it.inc?(it.x.method==='Efectivo'?'💵 Efectivo':'🏦 A tu cuenta'):it.sub)}${it.kind==='mov'&&it.x.fixedId?' · 🔁 cada mes':''}</small>`;
+    const extra=`<small style="display:block;color:var(--muted)">${esc(it.inc?(it.x.method==='Efectivo'?'💵 Efectivo':'🏦 A tu cuenta'):it.sub)}${it.kind==='mov'&&it.x.fixedId?(S.fixed.find(f=>f.id===it.x.fixedId)?.sub?' · 📺 suscripción':' · 🔁 cada mes'):''}</small>`;
     return `<div class="pend"><div class="ic">${it.kind==='card'?'💳':it.inc?'💰':'🧾'}</div><div class="t" data-pi="${k}"><b>${esc(it.name)}</b>${when}${extra}</div>
       <div style="text-align:right"><div class="amt ${it.inc?'in':''}">${it.inc?'+':''}${q(it.amount)}</div></div><button class="done ${it.inc?'in':''}" data-pd="${k}">${it.inc?'Recibido':'Pagado'}</button></div>`}).join('')
     :`<div class="empty" style="padding:18px 6px">Nada pendiente. Agrega lo que vas a pagar o comprar y márcalo cuando lo hagas.</div>`;
   h+=`</div><div class="rowbtns"><button class="btn sec2" id="addPend">+ Pendiente</button><button class="btn sec2" id="addInc">+ Por recibir</button></div>`;
   // atajos
   const Q=quickItems();
-  h+=`<div class="sec">Gasto rápido</div><div class="quick" id="atajos">${Q.map((qi,k)=>`<button class="qb" data-qk="${k}">${qi.freq?'':'<span style="position:absolute;margin:-58px 0 0 70px">⚠️</span>'}${esc(qi.name)}<b>${q(qi.amount)}</b><small style="font-size:10px;color:var(--muted);font-weight:500">${qi.method==='Crédito'?'💳 Tarjeta':qi.method==='Efectivo'?'💵 Efectivo':'🏦 Cuenta'}</small></button>`).join('')}<button class="qb add" id="addQuick">＋<span>Nuevo botón</span></button></div>
+  h+=`<div class="sec">Gasto rápido</div><div class="quick" id="atajos">${Q.map((qi,k)=>`<button class="qb" data-qk="${k}">${qi.freq?'':'<span style="position:absolute;margin:-58px 0 0 70px">⚠️</span>'}${esc(qi.name)}<b>${q(qi.amount)}</b>${qBtnInfo(qi)}</button>`).join('')}<button class="qb add" id="addQuick">＋<span>Nuevo botón</span></button></div>
     <div class="hint help" style="margin:8px 4px">Tócalo, confirma cuánto te costó y listo. Mantén presionado para editarlo.</div>`;
   // prepara mes siguiente
   h+=backupBanner();
@@ -1192,7 +1237,7 @@ function chipPick(sh,attr,cb){sh.querySelectorAll(`[data-${attr}]`).forEach(b=>b
 
 /* ---------- agregar / editar movimiento ---------- */
 function openAdd(edit,opt={}){
-  let rep=false, pend=edit?!!edit.pend:!!opt.pend, resId=edit?.qid||edit?.resId||null, type=edit?(cat(edit.catId)?.type||'gas'):(opt.type||'gas'), catId=edit?.catId||null, method, cardId, nC=1;
+  let isSub=false, rep=false, pend=edit?!!edit.pend:!!opt.pend, resId=edit?.qid||edit?.resId||null, type=edit?(cat(edit.catId)?.type||'gas'):(opt.type||'gas'), catId=edit?.catId||null, method, cardId, nC=1;
   {const pp=payParse(edit?payKey(edit.method,edit.cardId):(type==='ing'?'Débito':prefKey()));method=edit&&edit.method==='Transferencia'?'Transferencia':pp.method;cardId=pp.cardId}
   const td=new Date(); const def=(Y===td.getFullYear()&&M===td.getMonth())?today():isoOf(Y,M,1);
   const keep={a:edit?edit.amount:'',d:edit?(edit.base||edit.desc):'',f:edit?.date||def};
@@ -1210,7 +1255,7 @@ function openAdd(edit,opt={}){
     <label class="f">Descripción (opcional)</label><input class="t" id="desc" placeholder="Ej. súper de la semana" value="${esc(keep.d)}">
     <label class="f">¿Ya ${type==='ing'?'lo recibiste':'lo pagaste'}?</label><div class="chips">${chipsHTML([['0',type==='ing'?'Ya lo recibí':'Ya lo pagué'],['1',type==='ing'?'Por recibir':'Pendiente']],pend?'1':'0','pn')}</div>
     <label class="f">${pend?'¿Para qué fecha?':'Fecha'}</label><input class="t" type="date" id="date" value="${keep.f}">
-    ${pend&&!edit?`<label class="f">¿Se repite?</label><div class="chips">${chipsHTML([['0','Solo esta vez'],['1','🔁 Cada mes']],rep?'1':'0','rp')}</div>
+    ${pend&&!edit?`<label class="f">¿Se repite?</label><div class="chips">${chipsHTML([['0','Solo esta vez'],['1','🔁 Cada mes']],rep?'1':'0','rp')}</div>${rep&&type==='gas'?`<label class="f">¿Es una suscripción? (Netflix, Spotify, iCloud…)</label><div class="chips">${chipsHTML([['0','No'],['1','📺 Sí']],isSub?'1':'0','sb')}</div>`:''}
       ${rep?'<div class="hint">Aparecerá en tus Pendientes cada mes el mismo día. Lo puedes pausar o quitar en Presupuesto → Pagos fijos.</div>':''}`:''}
     ${edit&&edit.fixedId?'<div class="hint" style="margin-top:6px">🔁 Este pendiente se repite cada mes. Para cambiar el monto de los próximos meses o quitarlo, ve a Presupuesto → Pagos fijos.</div>':''}
     <button class="btn" id="ok">${edit?'Guardar cambios':pend?'Agregar a pendientes':'Agregar'}</button>
@@ -1228,7 +1273,8 @@ function openAdd(edit,opt={}){
       
       chipPick(sh,'pw',v=>{sync();const p=payParse(v);method=p.method;cardId=p.cardId;draw()});
       chipPick(sh,'pn',v=>{sync();pend=v==='1';if(pend)nC=1;else rep=false;draw()});
-      chipPick(sh,'rp',v=>{sync();rep=v==='1';draw()});
+      chipPick(sh,'rp',v=>{sync();rep=v==='1';if(!rep)isSub=false;draw()});
+      chipPick(sh,'sb',v=>{isSub=v==='1'});
       chipPick(sh,'nc',v=>{nC=+v;info()});
       $('#amt').oninput=info; $('#date').onchange=info; info();
       $('#cancel').onclick=closeSheet;
@@ -1251,11 +1297,11 @@ function openAdd(edit,opt={}){
             S.movs.push({id:uid(),date:cut,desc:`${base} (cuota ${i+1}/${nC})`,base,catId,amount:a,method,cardId:cid,g,gi:i+1,gn:nC});
             cut=nextCutAfter(c,cut)}
         }else{const mv={id:uid(),date,desc:desc||(resId?S.quick.find(r=>r.id===resId)?.name:''),catId,amount,method,cardId:cid,qid:type==='gas'?resId:null,pend};
-          if(pend&&rep){const f={id:uid(),type,desc:mv.desc||cat(catId).name,amount,day:+date.slice(8,10),catId,method,cardId:cid,active:true,start:ymOf(date)};
+          if(pend&&rep){const f={id:uid(),type,desc:mv.desc||cat(catId).name,amount,day:+date.slice(8,10),catId,method,cardId:cid,active:true,start:ymOf(date),...(isSub&&type==='gas'?{sub:true}:{})};
             S.fixed.push(f);S.fixedGen[f.id+'|'+ymOf(date)]=1;mv.fixedId=f.id;if(!mv.desc)mv.desc=f.desc}
           S.movs.push(mv)}
         save(); const [y,m]=date.split('-'); if(!(method==='Crédito'&&nC>1)&&view!=='inicio'){Y=+y;M=+m-1} closeSheet(); render();
-        if(pend) return toast(rep?`🔁 Se repetirá cada mes el día ${+date.slice(8,10)}`:(type==='ing'?'💰 Agregado a Por recibir':'🧾 Agregado a Pendientes')); if(resId&&type==='gas'&&nC<=1){const r=S.quick.find(x=>x.id===resId);if(r){const k=qInfo(r,ymOf(date));return toast(k.left>=0?`🍽 Te quedan ${q(k.left)} de ${r.name}`:`⚠️ Te pasaste ${q(-k.left)} en ${r.name}`)}}
+        if(pend) return toast(rep?(isSub&&type==='gas'?`📺 Suscripción guardada · día ${+date.slice(8,10)}`:`🔁 Se repetirá cada mes el día ${+date.slice(8,10)}`):(type==='ing'?'💰 Agregado a Por recibir':'🧾 Agregado a Pendientes')); if(resId&&type==='gas'&&nC<=1){const r=S.quick.find(x=>x.id===resId);if(r){const k=qInfo(r,ymOf(date));return toast(k.left>=0?`🍽 Te quedan ${q(k.left)} de ${r.name}`:`⚠️ Te pasaste ${q(-k.left)} en ${r.name}`)}}
         checkAlert(catId,date,method,cid,nC);
       };
     },edit?null:'#amt');
@@ -1417,7 +1463,7 @@ function openPay(c,abono){
 
 /* ---------- fijos ---------- */
 function openFixed(f){
-  let type=f?.type||'gas',catId=f?.catId||null,pk=f?payKey(f.method,f.cardId):'Débito';
+  let type=f?.type||'gas',catId=f?.catId||null,pk=f?payKey(f.method,f.cardId):'Débito',sub=!!f?.sub;
   const keep={d:f?.desc||'',a:f?.amount||'',day:f?.day||1};
   const draw=()=>openSheet(`<h3 style="margin:0 0 8px">${f?'Editar':'Nuevo'} ${type==='ing'?'ingreso':'gasto'} fijo</h3>
     <div class="seg"><button data-t="gas" class="${type==='gas'?'on':''}">Gasto</button><button data-t="ing" class="${type==='ing'?'on':''}">Ingreso</button></div>
@@ -1426,11 +1472,14 @@ function openFixed(f){
     <div><label class="f">Día del mes</label><input class="t" id="fday" inputmode="numeric" value="${keep.day}"></div></div>
     <label class="f">Categoría</label><div class="chips">${chipsHTML(S.cats.filter(c=>c.type===type).map(c=>[c.id,c.name]),catId,'c')}</div>
     <label class="f">${type==='ing'?'¿Dónde lo recibes?':'Pagar con'}</label><div class="chips">${chipsHTML(payOpts(type==='gas'),pk,'pw')}</div>
+    ${type==='gas'?`<label class="f">¿Es una suscripción?</label><div class="chips">${chipsHTML([['0','No'],['1','📺 Sí']],sub?'1':'0','sb')}</div>`:''}
     ${f?`<label class="f">Estado</label><div class="chips">${chipsHTML([['1','Activo'],['0','Pausado']],f.active?'1':'0','ac')}</div>`:''}
+    ${f&&f.sub?'<button class="btn sec2" id="subcal">📅 Aviso 2 días antes en el Calendario</button>':''}
     <button class="btn" id="ok">${f?'Guardar':'Agregar'}</button>${f?'<button class="btn del" id="rm">Eliminar</button>':''}<button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
       const sync=()=>{keep.d=$('#fd').value;keep.a=$('#fa').value;keep.day=$('#fday').value};
       sh.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{sync();type=b.dataset.t;catId=null;if(type==='ing'&&pk.startsWith('card:'))pk='Débito';draw()});
-      chipPick(sh,'c',v=>catId=v); chipPick(sh,'pw',v=>pk=v);
+      chipPick(sh,'c',v=>catId=v); chipPick(sh,'pw',v=>pk=v); chipPick(sh,'sb',v=>sub=v==='1');
+      $('#subcal')&&($('#subcal').onclick=()=>calendarSub(f));
       let act=f?f.active:true; chipPick(sh,'ac',v=>act=v==='1');
       $('#cancel').onclick=closeSheet;
       f&&($('#rm').onclick=()=>{if(confirm('¿Eliminar este fijo? Lo ya anotado se queda.')){S.fixed=S.fixed.filter(x=>x.id!==f.id);save();closeSheet();render()}});
@@ -1439,9 +1488,9 @@ function openFixed(f){
         if(!desc)return toast('Escribe una descripción');if(!(amount>0))return toast('Escribe el monto');if(!(day>=1&&day<=31))return toast('Día entre 1 y 31');
         if(!catId)return toast('Elige una categoría');const {method,cardId}=payParse(pk);
         const T=today(),cur=ymOf(T);
-        if(f){Object.assign(f,{type,desc,amount,day,catId,method,cardId:method==='Crédito'?cardId:null,active:act})}
+        if(f){Object.assign(f,{type,desc,amount,day,catId,method,cardId:method==='Crédito'?cardId:null,active:act});if(sub&&type==='gas')f.sub=true;else delete f.sub}
         else{const start=fixedDate({day},cur)>=T?cur:ymAdd(cur,1);
-          S.fixed.push({id:uid(),type,desc,amount,day,catId,method,cardId:method==='Crédito'?cardId:null,active:true,start})}
+          S.fixed.push({id:uid(),type,desc,amount,day,catId,method,cardId:method==='Crédito'?cardId:null,active:true,start,...(sub&&type==='gas'?{sub:true}:{})})}
         save();closeSheet();genFixed();render();toast(f?'Guardado':'📌 Fijo agregado');
       };
     },f?null:'#fd');
@@ -1483,6 +1532,17 @@ function openAportar(g){
 }
 
 /* ---------- recordatorio en el Calendario del iPhone ---------- */
+function nextSubDate(f){const T=today();let m=ymOf(T);for(let k=0;k<3;k++){const d=fixedDate(f,m);const mv=S.movs.find(x=>x.fixedId===f.id&&ymOf(x.date)===m);if(d>=T&&!(mv&&!mv.pend))return d;if(mv&&mv.pend&&mv.date<T)return mv.date;m=ymAdd(m,1)}return fixedDate(f,m)}
+function subsSoon(){const T=today();return S.fixed.filter(f=>f.sub&&f.active).map(f=>({f,d:nextSubDate(f)})).filter(o=>{const n=daysTo(o.d);return n>=0&&n<=2}).sort((a,b)=>a.d.localeCompare(b.d))}
+function calendarSub(f){
+  const dt=s=>s.replace(/-/g,''); const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'; const d=nextSubDate(f);
+  const nd=(()=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+1);return `${x.getFullYear()}${pad2(x.getMonth()+1)}${pad2(x.getDate())}`})();
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Mi Presupuesto//ES','CALSCALE:GREGORIAN','BEGIN:VEVENT',`UID:sub-${f.id}@presupuesto`,`DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${dt(d)}`,`DTEND;VALUE=DATE:${nd}`,`SUMMARY:📺 Se cobra ${f.desc} (${q(f.amount)})`,`DESCRIPTION:Si ya no la usas, cancélala antes de esta fecha.`,
+    `RRULE:FREQ=MONTHLY;BYMONTHDAY=${f.day}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${f.desc} se cobra en 2 días`,'TRIGGER:-P2DT15H','END:VALARM','END:VEVENT','END:VCALENDAR'];
+  const blob=new Blob([lines.join('\r\n')],{type:'text/calendar'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`suscripcion-${f.desc.replace(/[^\w]+/g,'-')}.ics`; document.body.appendChild(a); a.click(); a.remove();
+  toast('Abre el archivo y toca "Agregar todo"');
+}
 function calendarCard(c){
   const d=cardData(c); const T=today();
   const nextDue=d.next?.due&&d.next.due>=T?d.next.due:(d.open?.due||dueOf(c,nextCutOnOrAfter(c,T)));
