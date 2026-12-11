@@ -365,7 +365,8 @@ function cardData(c){
   const T=today();
   const movs=S.movs.filter(x=>x.cardId===c.id&&x.method==='Crédito'&&!x.pend);
   let minD=c.created||T; movs.forEach(x=>{if(x.date<minD)minD=x.date});
-  const first=nextCutOnOrAfter(c,minD), last=(()=>{const [y,m]=T.split('-').map(Number);return cutOf(c,y,m+7)})();
+  let maxD=T; movs.forEach(x=>{if(x.date>maxD)maxD=x.date}); S.movs.forEach(x=>{if(x.pend&&x.cardId===c.id&&x.date>maxD)maxD=x.date});
+  const first=nextCutOnOrAfter(c,minD), last=(()=>{const [y,m]=T.split('-').map(Number);const h=cutOf(c,y,m+7),z=nextCutOnOrAfter(c,maxD);return z>h?z:h})();
   const st=[];
   for(let k=first;k<=last;){st.push({cut:k,prev:prevCutOf(c,k),due:dueOf(c,k),real:0,proj:0,items:[]});const [y,m]=k.split('-').map(Number);k=cutOf(c,y,m)}
   const find=d=>st.find(s=>d>s.prev&&d<=s.cut);
@@ -378,8 +379,10 @@ function cardData(c){
   st.sort((a,b)=>a.due.localeCompare(b.due)||(a.initial?-1:1));
   let paid=S.pays.filter(p=>p.cardId===c.id).reduce((a,p)=>a+p.amount,0);
   st.forEach(s=>{s.real=r2(s.real);s.proj=r2(s.proj);s.closed=!!s.initial||s.cut<=T;const a=Math.min(paid,s.real);s.paid=r2(a);paid-=a;s.pending=r2(s.real-a)});
-  const owed=r2(st.reduce((a,s)=>a+s.pending,0)+(+c.adjFuture||0));
-  return {st,owed,adjFuture:r2(+c.adjFuture||0),avail:r2((+c.limit||0)-owed),credit:r2(paid),
+  const owedAll=r2(st.reduce((a,s)=>a+s.pending,0)+(+c.adjFuture||0));
+  const cuotasFut=r2(S.movs.filter(x=>x.cardId===c.id&&x.g&&!x.pend&&x.date>T).reduce((a,x)=>a+x.amount,0));
+  const owed=r2(Math.max(0,owedAll-cuotasFut));
+  return {st,owed,owedAll,cuotasFut,adjFuture:r2(+c.adjFuture||0),avail:r2((+c.limit||0)-owed),credit:r2(paid),
     next:st.find(s=>s.closed&&s.pending>0.004),open:st.find(s=>!s.closed)};
 }
 function cuotaGroups(c){
@@ -619,13 +622,26 @@ async function fetchAP(force){
     const r=await fetch(apUrl('&t='+Date.now()),{cache:'no-store'}); const j=await r.json();
     if(!j.ok) throw new Error(j.error==='token'?'La clave no coincide con la del script':'Respuesta inválida');
     apErr=''; let n=0;
-    (j.items||[]).forEach(it=>{if(!it.id||S.ap.seen[it.id]||S.ap.inbox.some(x=>x.id===it.id))return;const a=num(it.amount);if(!(a>0))return;
+    (j.items||[]).forEach(it=>{if(!it.id||S.ap.seen[it.id]||S.ap.inbox.some(x=>x.id===it.id))return;const a=num(it.amount);if(!(a>0)&&it.kind!=='sms')return;
+      if(it.kind==='sms'){const sm=parseSMS(it.text||'',it.ts);if(!sm||!(sm.amount>0))return;S.ap.inbox.push({id:it.id,ts:it.ts,kind:'sms',amount:sm.amount,dir:sm.dir,date:sm.date,text:String(it.text||'').slice(0,300),merchant:sm.dir==='in'?'Depósito a tu cuenta':'Débito de tu cuenta'});n++;return}
       S.ap.inbox.push({id:it.id,ts:it.ts,amount:a,merchant:cleanMerchant(it.merchant),card:String(it.card||'')});n++});
     S.ap.inbox.forEach(x=>{const c=cleanMerchant(x.merchant);if(c!==x.merchant){x.merchant=c;n=n||0}});
-    if(n){save();if(view==='inicio')render();toast(`📥 ${n} pago(s) nuevo(s) de Apple Pay`)}
+    if(n){save();if(view==='inicio')render();toast(`📥 ${n} movimiento(s) nuevo(s) por registrar`)}
     return {ok:true,count:(j.items||[]).length,nuevos:n};
   }catch(e){apErr=e.message||'Sin conexión';return {ok:false,error:apErr}}
   finally{apBusy=false}
+}
+const MES3={ene:0,feb:1,mar:2,abr:3,may:4,jun:5,jul:6,ago:7,sep:8,set:8,oct:9,nov:10,dic:11};
+function parseSMS(text,ts){
+  const t=String(text||''); const mA=t.match(/Q\.?\s*([\d,]+(?:\.\d{1,2})?)/i); if(!mA) return null;
+  const amount=num(mA[1].replace(/,/g,'')); const low=t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const dir=/credito|deposito|abono a (tu|su) cuenta|acreditamos/.test(low)&&!/debito/.test(low)?'in':'out';
+  let date=apLocalDate(ts); const mD=t.match(/(\d{1,2})[-\/ ]([A-Za-zÁÉÍÓÚáéíóú]{3})/);
+  if(mD&&MES3[mD[2].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')]!==undefined){
+    const now=new Date(); let y=now.getFullYear(); const mo=MES3[mD[2].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')];
+    if(new Date(y,mo,+mD[1])>new Date(now.getTime()+864e5)) y--; date=isoOf(y,mo,+mD[1]);
+  }
+  return {amount,dir,date};
 }
 function cleanMerchant(t){
   let x=String(t||'').replace(/[�?¿]+/g,' ').replace(/[\u0000-\u001F]/g,'').replace(/\s+/g,' ').trim();
@@ -641,11 +657,16 @@ function apGuess(it){
 }
 function openAPInbox(){
   const items=S.ap.inbox.slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
-  const G={}; items.forEach(it=>G[it.id]={...apGuess(it),on:true});
+  const G={}; items.forEach(it=>{G[it.id]={...apGuess(it),on:true};
+    if(it.kind==='sms'){const otros=S.cats.find(c=>c.type==='gas'&&/otros/i.test(c.name))||S.cats.find(c=>c.type==='gas');const sal=S.cats.find(c=>c.type==='ing');
+      G[it.id].act=it.dir==='in'?'ingreso':(S.cards.length?'abono':'gasto'); G[it.id].catId=it.dir==='in'?sal?.id:otros?.id; G[it.id].incId=sal?.id;
+      const dupP=S.pays.find(p=>!p.adj&&Math.abs(p.amount-it.amount)<0.005&&p.date===it.date&&!p.sms);
+      const dupM=S.movs.find(x=>!x.pend&&Math.abs(x.amount-it.amount)<0.005&&x.date===it.date&&x.method!=='Crédito');
+      if(dupP||dupM){G[it.id].act='ignorar';G[it.id].dup=dupP?'Ya registraste un pago de tarjeta igual ese día.':'Ya registraste un movimiento igual ese día.'}}});
   // Posibles duplicados: mismo comercio y monto en menos de 30 min (iOS avisa también los pagos rechazados)
   const W=30*60000, tms=x=>new Date(x).getTime();
   const sameM=(a,b)=>normM(a.merchant)===normM(b.merchant)&&Math.abs(a.amount-b.amount)<0.005;
-  items.forEach(it=>{
+  items.filter(it=>it.kind!=='sms').forEach(it=>{
     const later=items.find(o=>o!==it&&sameM(o,it)&&tms(o.ts)>tms(it.ts)&&tms(o.ts)-tms(it.ts)<=W);
     const reg=S.movs.find(x=>x.ap&&x.amount===it.amount&&normM(x.desc)===normM(it.merchant)&&x.apTs&&Math.abs(tms(x.apTs)-tms(it.ts))<=W);
     if(later){G[it.id].on=false;G[it.id].dup='Hubo otro pago igual minutos después. Si la tarjeta lo rechazó, este no se cobró.'}
@@ -654,8 +675,18 @@ function openAPInbox(){
   const catOpts=sel=>S.cats.filter(c=>c.type==='gas').map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('');
   const qOpts=sel=>`<option value="">No planeado</option>`+S.quick.map(z=>`<option value="${z.id}" ${z.id===sel?'selected':''}>🍽 ${esc(z.name)}</option>`).join('');
   const cOpts=sel=>S.cards.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>💳 ${esc(cardName(c))}</option>`).join('');
-  openSheet(`<h3 style="margin:0 0 4px">📥 Pagos de Apple Pay</h3><div class="hint">Revisa y registra. La categoría que elijas se recordará para ese comercio.</div>
-    ${items.map(it=>{const g=G[it.id];const d=apLocalDate(it.ts);const k=S.cards.find(c=>c.id===g.cardId);const cut=k?nextCutOnOrAfter(k,d):null;
+  const incOpts=sel=>S.cats.filter(c=>c.type==='ing').map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('');
+  const smsCard=it=>{const g=G[it.id];const opts=it.dir==='in'?[['ingreso','💰 Ingreso'],['ignorar','Ignorar']]:[...(S.cards.length?[['abono','💳 Abono a tarjeta']]:[]),['gasto','🧾 Gasto'],['ignorar','Ignorar']];
+    return `<div class="card" style="margin:10px 0;padding:12px;border:1px solid var(--line)" data-ap="${it.id}">
+      ${g.dup?`<div class="pill Cuidado" style="display:block;white-space:normal;margin-bottom:8px;padding:7px 10px;font-size:12px">⚠️ Posible duplicado. ${g.dup}</div>`:''}
+      <div class="kv" style="padding-top:0"><div><b>🏦 ${esc(it.merchant)}</b><small>${dLabel(it.date)} · SMS del banco</small></div><b class="big3 ${it.dir==='in'?'in':''}">${it.dir==='in'?'+':''}${q(it.amount)}</b></div>
+      <div class="hint" style="font-size:12px;margin:4px 0 8px;overflow-wrap:anywhere">${esc(it.text)}</div>
+      <div class="chips" style="margin:0">${chipsHTML(opts,g.act,'ac_'+it.id.replace(/[^a-zA-Z0-9]/g,''))}</div>
+      <div data-box="abono" style="${g.act==='abono'&&S.cards.length>1?'':'display:none'}"><select class="t" data-f="cardId" style="margin-top:6px">${cOpts(g.cardId)}</select></div>
+      <div data-box="gasto" style="${g.act==='gasto'?'':'display:none'}"><select class="t" data-f="catId" style="margin-top:6px">${catOpts(g.catId)}</select></div>
+      <div data-box="ingreso" style="${g.act==='ingreso'?'':'display:none'}"><select class="t" data-f="incId" style="margin-top:6px">${incOpts(g.incId)}</select></div></div>`};
+  openSheet(`<h3 style="margin:0 0 4px">📥 Por registrar</h3><div class="hint">Pagos de Apple Pay y mensajes de tu banco. Revisa y registra.</div>
+    ${items.map(it=>{if(it.kind==='sms')return smsCard(it);const g=G[it.id];const d=apLocalDate(it.ts);const k=S.cards.find(c=>c.id===g.cardId);const cut=k?nextCutOnOrAfter(k,d):null;
       return `<div class="card" style="margin:10px 0;padding:12px;border:1px solid var(--line)" data-ap="${it.id}">
         ${g.dup?`<div class="pill Cuidado" style="display:block;white-space:normal;margin-bottom:8px;padding:7px 10px;font-size:12px">⚠️ Posible duplicado o rechazado. ${g.dup}</div>`:''}
         <div class="kv" style="padding-top:0"><div><b>${esc(it.merchant)}</b><small>${dLabel(d)}${it.card?' · '+esc(it.card):''}${k?' · se paga el '+dLabel(dueOf(k,cut)):''}</small></div><b class="big3">${q(it.amount)}</b></div>
@@ -666,13 +697,21 @@ function openAPInbox(){
     ${S.cards.length?'':'<div class="alert soon"><div class="grow">Primero registra tu tarjeta en la pestaña Tarjetas.</div></div>'}
     <button class="btn" id="ok">Registrar seleccionados</button><button class="btn sec2" id="cancel">Después</button>`,sh=>{
     items.forEach(it=>{const box=sh.querySelector(`[data-ap="${it.id}"]`);
+      if(it.kind==='sms'){box.querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>G[it.id][e.dataset.f]=e.value);
+        chipPick(box,'ac_'+it.id.replace(/[^a-zA-Z0-9]/g,''),v=>{G[it.id].act=v;box.querySelectorAll('[data-box]').forEach(x=>x.style.display=(x.dataset.box===v&&(v!=='abono'||S.cards.length>1))?'':'none')});return}
       box.querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>{G[it.id][e.dataset.f]=e.value;if(e.dataset.f==='qid'&&e.value){const z=S.quick.find(x=>x.id===e.value);if(z){G[it.id].catId=z.catId;box.querySelector('[data-f="catId"]').value=z.catId}}});
       chipPick(box,'on_'+it.id.replace(/[^a-zA-Z0-9]/g,''),v=>G[it.id].on=v==='1')});
     $('#cancel').onclick=closeSheet;
     $('#ok').onclick=()=>{
-      if(!S.cards.length) return toast('Registra tu tarjeta primero');
+      if(!S.cards.length&&items.some(it=>it.kind!=='sms'&&G[it.id].on)) return toast('Registra tu tarjeta primero');
       let n=0,ig=0;
       items.forEach(it=>{const g=G[it.id];
+        if(it.kind==='sms'){
+          if(g.act==='abono'){S.pays.push({id:uid(),cardId:g.cardId||S.cards[0].id,date:it.date,amount:it.amount,sms:it.id});n++}
+          else if(g.act==='gasto'){S.movs.push({id:uid(),date:it.date,desc:'Débito de cuenta',catId:g.catId,amount:it.amount,method:'Débito',cardId:null,sms:it.id});n++}
+          else if(g.act==='ingreso'){S.movs.push({id:uid(),date:it.date,desc:'Depósito a cuenta',catId:g.incId||S.cats.find(c=>c.type==='ing')?.id,amount:it.amount,method:'Débito',cardId:null,sms:it.id});n++}
+          else ig++;
+          S.ap.seen[it.id]=1; return}
         if(g.on){S.movs.push({id:uid(),date:apLocalDate(it.ts),desc:it.merchant,catId:g.catId,amount:it.amount,method:'Crédito',cardId:g.cardId||S.cards[0].id,qid:g.qid||null,ap:it.id,apTs:it.ts});
           S.ap.map[normM(it.merchant)]={catId:g.catId,qid:g.qid||''}; if(it.card)S.ap.cardMap[normM(it.card)]=g.cardId; n++}
         else ig++;
@@ -740,7 +779,7 @@ function vInicio(){
   const cardOut=r2(cds.reduce((a,{d})=>a+d.st.filter(s=>s.closed).reduce((b,s)=>b+s.pending,0)+(d.open?d.open.pending:0),0));
   const fin=r2(now+inn-out-cardOut-rl);
   let h='';
-  if(S.ap.inbox.length) h+=`<div class="alert soon" id="apIn"><div class="grow"><small>📥 Apple Pay</small><div class="big2">${S.ap.inbox.length} pago${S.ap.inbox.length===1?'':'s'} por registrar</div><small>${q(S.ap.inbox.reduce((a,x)=>a+x.amount,0))} · toca para revisar</small></div><button>Revisar</button></div>`;
+  if(S.ap.inbox.length) h+=`<div class="alert soon" id="apIn"><div class="grow"><small>📥 Apple Pay y banco</small><div class="big2">${S.ap.inbox.length} movimiento${S.ap.inbox.length===1?'':'s'} por registrar</div><small>${q(S.ap.inbox.reduce((a,x)=>a+x.amount,0))} · toca para revisar</small></div><button>Revisar</button></div>`;
   if(!S.bal) h+=`<div class="card" id="setbal"><b>Para empezar 👋</b><div class="hint" style="margin:4px 0 8px">¿Cuánto dinero tienes hoy, sumando tu cuenta y tu efectivo? Desde aquí la app lleva tu saldo real.</div>
     <div class="grid2"><input class="t" id="sbv" inputmode="decimal" placeholder="Q0.00"><button class="btn" id="sbok" style="margin:0">Guardar</button></div></div>`;
   h+=`<div class="card hero" id="saldos"><div class="duo">
@@ -840,7 +879,7 @@ function vTarjetas(){
     const ndd=nx?daysTo(nx.due):null;
     h+=`<div class="ccard"><div class="nm">${esc(c.name)}<span>${c.last4?'•••• '+esc(c.last4):''}</span></div>
       <div class="three">
-        <div class="full"><div><span class="lbl">${nx?(ndd<0?'Vencido · pagar ya':'Pagar antes del '+dLabel(nx.due)):'Pago del último corte'}</span><b>${nx?q(nx.pending):'Al día ✓'}</b>${nx&&ndd>=0?`<span class="lbl">faltan ${ndd} día${ndd===1?'':'s'}</span>`:''}</div><button data-abono="${c.id}">${nx?'Pagar':'Abonar'}</button></div>
+        <div class="full"><div><span class="lbl">${nx?(ndd<0?'Vencido · pagar ya':'Pagar antes del '+dLabel(nx.due)):'Pago del último corte'}</span><b>${nx?q(nx.pending):'Al día ✓'}</b>${nx&&ndd>=0?`<span class="lbl">faltan ${ndd} día${ndd===1?'':'s'}</span>`:''}</div><div style="display:flex;flex-direction:column;gap:6px">${nx?`<button data-pay1="${c.id}">Pagar</button>`:''}<button data-abono="${c.id}" ${nx?'style="background:rgba(255,255,255,.2);color:#fff"':''}>Abonar</button></div></div>
         <div><span class="lbl">Llevas en este ciclo</span><b>${q(op?op.real+op.proj-op.paid:0)}</b><span class="lbl">${op?'se paga el '+dLabel(op.due):''}</span></div>
         <div><span class="lbl">Disponible</span><b>${q(d.avail)}</b><span class="lbl">de ${q0(c.limit)} · usas ${Math.round(used*100)}%</span></div>
       </div>
@@ -865,6 +904,16 @@ function vTarjetas(){
       h+=fut.length?fut.slice(0,6).map(s=>`<div class="kv"><div><b>Pagas el ${dLabel(s.due)}</b><small>Corte ${dLabel(s.cut)} · ${s.items.length?s.items.map(x=>esc(x.base||x.desc)).slice(0,3).join(', '):'fijos'}${s.items.length>3?'…':''}</small></div><b>${q(s.real+s.proj)}</b></div>`).join(''):'<div class="hint">No tienes cuotas ni cargos programados para los próximos cortes.</div>';
     }
     h+=`</div>`;
+    // compras en cuotas
+    const cg=cuotaGroups(c);
+    h+=`<div class="sec">🧾 Compras en cuotas</div><div class="card">`+(cg.length?cg.map(o=>{
+        const tot=o.list[0].gn||o.n, paidN=tot-o.left.length, p=tot?paidN/tot:0, last=o.left[o.left.length-1];
+        return `<div class="cat"><div class="l"><span class="n">${esc(o.base)}</span><b>${q(o.cuota)}<span class="hint" style="font-weight:500">/mes</span></b></div>
+          <div class="bar"><i style="width:${p*100}%;background:var(--donebar)"></i></div>
+          <div class="s"><span>Cuota ${paidN} de ${tot} cobrada${paidN===1?'':'s'}</span><span>Faltan ${o.left.length} · ${q(o.left.reduce((a,x)=>a+x.amount,0))}</span></div>
+          <div class="hint" style="margin-top:3px">Próxima: corte ${dLabel(o.left[0].date)} · última: ${ymLabel(ymOf(last.date))}</div></div>`}).join('')
+      +`<div class="kv" style="border:0;padding-bottom:0"><span>Total en cuotas al mes</span><b>${q(cg.reduce((a,o)=>a+o.cuota,0))}</b></div>`
+      :'<div class="hint">No tienes compras en cuotas registradas.</div>')+`<button class="btn sec2" data-addcuotas="${c.id}">+ Agregar compra en cuotas que ya tengo</button></div>`;
     // lista de gastos con tarjeta
     const buys=S.movs.filter(x=>x.cardId===c.id&&x.method==='Crédito'&&!x.pend&&x.date<=T).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
     const showN=estTab[c.id+'_n']||25;
@@ -875,12 +924,13 @@ function vTarjetas(){
     if(buys.length>showN) h+=`<button class="btn sec2" data-more="${c.id}">Ver más</button>`;
     if(d.adjFuture) h+=`<div class="hint" style="margin:6px 4px">Incluye ${q(d.adjFuture)} de saldo sin detalle (cuotas u otros cargos), del último cuadre con el banco.</div>`;
     h+=`<button class="btn" data-cuadrar="${c.id}" style="margin-top:10px">🔄 Cuadrar con mi banco</button>`;
-    h+=`<div class="btnrow"><button class="btn sec2" data-addcuotas="${c.id}">+ Cuotas que ya tengo</button><button class="btn sec2" data-editcard="${c.id}">Editar tarjeta</button></div>`;
+    h+=`<button class="btn sec2" data-editcard="${c.id}">Editar tarjeta</button>`;
   });
   h+=`<button class="btn sec2" id="addCard" style="margin-top:22px">+ Agregar otra tarjeta</button>`;
   $('#view').innerHTML=h;
   $('#addCard').onclick=()=>openCard();
-  document.querySelectorAll('[data-abono]').forEach(b=>b.onclick=()=>openPay(card(b.dataset.abono),!cardData(card(b.dataset.abono)).next));
+  document.querySelectorAll('[data-abono]').forEach(b=>b.onclick=()=>openPay(card(b.dataset.abono),true));
+  document.querySelectorAll('[data-pay1]').forEach(b=>b.onclick=()=>openPay(card(b.dataset.pay1),false));
   document.querySelectorAll('[data-editcard]').forEach(b=>b.onclick=()=>openCard(card(b.dataset.editcard)));
   document.querySelectorAll('[data-cuadrar]').forEach(b=>b.onclick=()=>openCuadrar(card(b.dataset.cuadrar)));
   document.querySelectorAll('[data-addcuotas]').forEach(b=>b.onclick=()=>openCuotas(card(b.dataset.addcuotas)));
@@ -1163,7 +1213,7 @@ function openAdd(edit,opt={}){
         else if(method==='Crédito'&&nC>1&&!pend){
           const c=card(cid), g=uid(), base=desc||cat(catId).name; let cut=nextCutOnOrAfter(c,date); const each=r2(Math.floor(amount/nC*100)/100);
           for(let i=0;i<nC;i++){const a=i===nC-1?r2(amount-each*(nC-1)):each;
-            S.movs.push({id:uid(),date:cut,desc:`${base} (cuota ${i+1}/${nC})`,base,catId,amount:a,method,cardId:cid,g});
+            S.movs.push({id:uid(),date:cut,desc:`${base} (cuota ${i+1}/${nC})`,base,catId,amount:a,method,cardId:cid,g,gi:i+1,gn:nC});
             cut=nextCutAfter(c,cut)}
         }else{const mv={id:uid(),date,desc:desc||(resId?S.quick.find(r=>r.id===resId)?.name:''),catId,amount,method,cardId:cid,qid:type==='gas'?resId:null,pend};
           if(pend&&rep){const f={id:uid(),type,desc:mv.desc||cat(catId).name,amount,day:+date.slice(8,10),catId,method,cardId:cid,active:true,start:ymOf(date)};
@@ -1220,25 +1270,31 @@ function openCard(c){
 }
 function openCuotas(c){
   const T=today(), first=nextCutAfter(c,T); let catId=null;
-  openSheet(`<h3 style="margin:0 0 4px">Cuotas que ya tienes</h3><div class="hint">Para ${esc(cardName(c))}. Se cargan en cada corte (día ${c.cut}); la próxima es el ${dLabel(first)}.</div>
-    <label class="f">¿Qué compraste?</label><input class="t" id="qd" placeholder="Ej. Celular">
-    <div class="grid2"><div><label class="f">Cuota mensual (Q)</label><input class="t" id="qa" inputmode="decimal"></div>
-    <div><label class="f">Cuotas que faltan</label><input class="t" id="qn" inputmode="numeric" placeholder="Ej. 5"></div></div>
-    <div class="hint">Cuenta solo las que <b>aún no te han cargado</b> (las de cortes pasados ya van en tu pago de contado).</div>
+  openSheet(`<h3 style="margin:0 0 4px">Compra en cuotas que ya tienes</h3><div class="hint">${esc(cardName(c))} · las cuotas se cobran cada corte (día ${c.cut}). La próxima es el ${dLabel(first)}.</div>
+    <label class="f">¿Qué compraste?</label><input class="t" id="qd" placeholder="Ej. Teléfono">
+    <label class="f">Cuota mensual (Q)</label><input class="t" id="qa" inputmode="decimal">
+    <div class="grid2"><div><label class="f">Total de cuotas</label><input class="t" id="qt" inputmode="numeric" placeholder="Ej. 12"></div>
+    <div><label class="f">¿Cuántas ya te cobraron?</label><input class="t" id="qp" inputmode="numeric" placeholder="Ej. 2"></div></div>
+    <div class="hint">Cuenta también la del último corte (${dLabel(prevCutOf(c,first))}) si ya salió en tu estado de cuenta.</div>
     <label class="f">Categoría</label><div class="chips">${chipsHTML(S.cats.filter(x=>x.type==='gas').map(x=>[x.id,x.name]),null,'c')}</div>
-    <div class="hint" id="qi"></div>
-    <button class="btn" id="ok">Agregar cuotas</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
+    <div class="alert" style="margin:10px 0 0"><div class="grow" id="qi"><small>Escribe la cuota y las cantidades.</small></div></div>
+    <button class="btn" id="ok">Agregar</button><button class="btn sec2" id="cancel">Cancelar</button>`,sh=>{
     chipPick(sh,'c',v=>catId=v); $('#cancel').onclick=closeSheet;
-    const info=()=>{const a=num($('#qa').value),n=parseInt($('#qn').value)||0;let cut=first;for(let i=1;i<n;i++)cut=nextCutAfter(c,cut);
-      $('#qi').innerHTML=n&&a?`Total por pagar: <b>${q(a*n)}</b> · última cuota en el corte de ${ymLabel(ymOf(cut))}`:''};
-    $('#qa').oninput=info;$('#qn').oninput=info;
+    const vals=()=>({a:num($('#qa').value),t:parseInt($('#qt').value)||0,p:parseInt($('#qp').value)||0});
+    const info=()=>{const {a,t,p}=vals(),n=t-p;
+      if(!(a>0&&t>0)){$('#qi').innerHTML='<small>Escribe la cuota y las cantidades.</small>';return}
+      if(n<=0){$('#qi').innerHTML='<small>Ya está pagada por completo: no hay cuotas pendientes.</small>';return}
+      let cut=first;for(let i=1;i<n;i++)cut=nextCutAfter(c,cut);
+      $('#qi').innerHTML=`<small>Faltan <b>${n}</b> cuotas (de la ${p+1} a la ${t})</small><div class="big2">${q(a*n)} por pagar</div><small>Próxima el ${dLabel(first)} · última en ${ymLabel(ymOf(cut))}</small>`};
+    ['#qa','#qt','#qp'].forEach(x=>$(x).oninput=info);
     $('#ok').onclick=()=>{
-      const d=$('#qd').value.trim(),a=num($('#qa').value),n=parseInt($('#qn').value);
-      if(!d) return toast('Escribe qué compraste'); if(!(a>0)) return toast('Escribe la cuota'); if(!(n>0&&n<=60)) return toast('¿Cuántas cuotas faltan?');
-      if(!catId) return toast('Elige una categoría');
+      const d=$('#qd').value.trim(),{a,t,p}=vals(),n=t-p;
+      if(!d) return toast('Escribe qué compraste'); if(!(a>0)) return toast('Escribe la cuota');
+      if(!(t>0&&t<=72)) return toast('¿Cuántas cuotas son en total?'); if(p<0||p>t) return toast('Revisa cuántas ya te cobraron');
+      if(n<=0) return toast('No quedan cuotas pendientes'); if(!catId) return toast('Elige una categoría');
       const g=uid(); let cut=first;
-      for(let i=0;i<n;i++){S.movs.push({id:uid(),date:cut,desc:`${d} (cuota ${i+1} de ${n} pendientes)`,base:d,catId,amount:a,method:'Crédito',cardId:c.id,g});cut=nextCutAfter(c,cut)}
-      save();closeSheet();render();toast(`✓ ${n} cuotas de ${q(a)} agregadas`);
+      for(let i=0;i<n;i++){const k=p+i+1;S.movs.push({id:uid(),date:cut,desc:`${d} (cuota ${k}/${t})`,base:d,catId,amount:a,method:'Crédito',cardId:c.id,g,gi:k,gn:t});cut=nextCutAfter(c,cut)}
+      save();closeSheet();render();toast(`✓ ${d}: ${n} cuotas de ${q(a)} pendientes`);
     };
   },'#qd');
 }
