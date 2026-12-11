@@ -231,6 +231,11 @@ details.set>.in{padding:0 16px 16px}
 details.set.danger summary{color:var(--accent)}
 .sec{margin-top:18px}
 .mov .t small,.pend .t small{font-size:12.5px}
+.mov.abono .ic{background:var(--okbg)}
+.mov.abono .amt{color:var(--ok)}
+.tag.ab{background:var(--okbg);color:var(--ok)}
+.subtot{white-space:nowrap;font-size:13px;color:var(--muted);text-align:right;margin-top:2px}
+.subtot.ok{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -725,7 +730,7 @@ function openAPInbox(){
       let n=0,ig=0;
       items.forEach(it=>{const g=G[it.id];
         if(it.kind==='sms'){
-          if(g.act==='abono'){S.pays.push({id:uid(),cardId:g.cardId||S.cards[0].id,date:it.date,amount:it.amount,sms:it.id});n++}
+          if(g.act==='abono'){S.pays.push({id:uid(),cardId:g.cardId||S.cards[0].id,date:it.date,amount:it.amount,sms:it.id,ts:it.ts||new Date().toISOString()});n++}
           else if(g.act==='gasto'){S.movs.push({id:uid(),date:it.date,desc:'Débito de cuenta',catId:g.catId,amount:it.amount,method:'Débito',cardId:null,sms:it.id});n++}
           else if(g.act==='ingreso'){S.movs.push({id:uid(),date:it.date,desc:'Depósito a cuenta',catId:g.incId||S.cats.find(c=>c.type==='ing')?.id,amount:it.amount,method:'Débito',cardId:null,sms:it.id});n++}
           else ig++;
@@ -765,7 +770,7 @@ function undoable(text,undoFn){
 }
 function markDone(it){
   const T=today();
-  if(it.kind==='card'){const p={id:uid(),cardId:it.c.id,date:T,amount:it.amount};S.pays.push(p);save();render();
+  if(it.kind==='card'){const p={id:uid(),cardId:it.c.id,date:T,amount:it.amount,ts:new Date().toISOString()};S.pays.push(p);save();render();
     return undoable(`✓ Pagaste ${q(it.amount)} de ${cardName(it.c)}`,()=>{S.pays=S.pays.filter(x=>x.id!==p.id)})}
   const x=it.x, prev={date:x.date}; x.pend=false; x.planned=x.date; x.date=T; save(); render();
   undoable(`✓ ${it.inc?'Recibido':'Pagado'}: ${x.desc||cat(x.catId).name} ${q(x.amount)}`,()=>{x.pend=true;x.date=prev.date;delete x.planned});
@@ -888,6 +893,8 @@ let estTab={};
 const byRecent=(a,b)=>{const T=today(),fa=a.date>T,fb=b.date>T;if(fa!==fb)return fa?1:-1;return b.date.localeCompare(a.date)||String(b.apTs||'').localeCompare(String(a.apTs||''))||b.id.localeCompare(a.id)};
 function stmtItemRow(x){const c=cat(x.catId)||{name:''};const T=today();
   return `<div class="mov" data-id="${x.id}"><div class="ic">${x.g?'🧾':'💳'}</div><div class="t"><b>${esc(x.desc||c.name)}${x.date>T?'<span class="tag">programado</span>':''}</b><small>${dLabel(x.date)} · ${esc(c.name)}</small></div><div class="amt">${q(x.amount)}</div></div>`}
+function abonoRow(p){return `<div class="mov abono" data-pay="${p.id}"><div class="ic">💵</div><div class="t"><b>Abono<span class="tag ab">pago a tarjeta</span></b><small>${dLabel(p.date)} · ${p.sms?'desde tu cuenta (SMS)':'desde tu cuenta'}</small></div><div class="amt">−${q(p.amount)}</div></div>`}
+const cardAbonos=(c,from,to)=>S.pays.filter(p=>p.cardId===c.id&&!p.adj&&p.date>from&&p.date<=to);
 function vTarjetas(){
   if(!S.cards.length){$('#view').innerHTML=`<div class="card" style="text-align:center;padding:28px 18px"><div style="font-size:42px">💳</div>
     <h3 style="margin:8px 0">Controla tus tarjetas de crédito</h3><p class="hint">Registra tu tarjeta con su día de corte y de pago. La app te dirá cuánto pagar y cuándo.</p>
@@ -911,8 +918,13 @@ function vTarjetas(){
     const fut=d.st.filter(s=>!s.closed&&s!==op&&(s.real+s.proj)>0);
     h+=`<div class="sec">Estado de cuenta</div><div class="card estado"><div class="chips">${chipsHTML([['actual','Ciclo actual'],['ultimo','Último corte'],['prox','Próximos'],['todos','Todos']],tab,'et')}</div>`;
     if(tab==='actual'){
-      if(op){h+=`<div class="kv" style="padding-top:0"><div><b>Del ${dLabel(addDays(op.prev,1))} al ${dLabel(op.cut)}</b><small>Se paga el ${dLabel(op.due)}${op.proj?' · incluye fijos por cobrar '+q(op.proj):''}</small></div><b class="big3">${q(op.real+op.proj)}</b></div>`;
-        h+=op.items.length?op.items.slice().sort(byRecent).map(stmtItemRow).join(''):'<div class="hint">Aún no hay compras en este ciclo.</div>';
+      if(op){const cargado=op.items.filter(x=>x.date<=T).reduce((a,x)=>a+x.amount,0)+(c.initCycle>0&&c.initCycleCut===op.cut?c.initCycle:0), prog=op.real+op.proj-cargado;
+        const abs=cardAbonos(c,op.prev,T), abT=abs.reduce((a,p)=>a+p.amount,0);
+        h+=`<div class="kv" style="padding-top:0"><div><b>Del ${dLabel(addDays(op.prev,1))} al ${dLabel(op.cut)}</b><small>Se paga el ${dLabel(op.due)}</small></div><div style="text-align:right"><small class="lbl" style="white-space:nowrap">Cargado hasta hoy</small><br><b class="big3">${q(cargado)}</b>
+          ${prog>0.004?`<div class="subtot">Con lo programado: ${q(cargado+prog)}</div>`:''}${abT>0?`<div class="subtot ok">Abonado: −${q(abT)}</div>`:''}</div></div>`;
+        const rows=[...op.items.map(x=>({d:x.date,k:x.apTs||'',id:x.id,fut:x.date>T,h:stmtItemRow(x)})),...abs.map(p=>({d:p.date,k:p.ts||'',id:p.id,fut:false,h:abonoRow(p)}))]
+          .sort((a,b)=>a.fut!==b.fut?(a.fut?1:-1):b.d.localeCompare(a.d)||String(b.k).localeCompare(String(a.k))||String(b.id).localeCompare(String(a.id)));
+        h+=rows.length?rows.map(r=>r.h).join(''):'<div class="hint">Aún no hay compras en este ciclo.</div>';
         if(c.initCycle>0&&c.initCycleCut===op.cut) h+=`<div class="kv"><div><b>Compras antes de usar la app</b></div><b>${q(c.initCycle)}</b></div>`;
       } else h+='<div class="hint">Sin ciclo actual.</div>';
     } else if(tab==='ultimo'){
@@ -924,10 +936,12 @@ function vTarjetas(){
       const all=S.movs.filter(x=>x.cardId===c.id&&x.method==='Crédito'&&!x.pend&&x.date<=T&&(!qq||(x.desc+' '+(cat(x.catId)?.name||'')).toLowerCase().includes(qq))).sort(byRecent);
       const showN=estTab[c.id+'_n']||30;
       h+=`<input class="search" data-sq="${c.id}" type="search" placeholder="🔍 Buscar compra" value="${esc(estTab[c.id+'_q']||'')}" style="margin:0 0 6px">`;
-      h+=all.length?all.slice(0,showN).map(x=>{const cut=nextCutOnOrAfter(c,x.date), st=d.st.find(s=>s.cut===cut), done=st&&st.pending<=0.004, cc=cat(x.catId)||{name:''};
+      const ab=(!qq||'abono'.includes(qq)||qq.includes('abono'))?cardAbonos(c,'0000',T):[];
+      const mix=[...all.map(x=>({d:x.date,k:x.apTs||'',id:x.id,x})),...ab.map(p=>({d:p.date,k:p.ts||'',id:p.id,p}))].sort((a,b)=>b.d.localeCompare(a.d)||String(b.k).localeCompare(String(a.k))||String(b.id).localeCompare(String(a.id)));
+      h+=mix.length?mix.slice(0,showN).map(r=>{if(r.p)return abonoRow(r.p);const x=r.x;const cut=nextCutOnOrAfter(c,x.date), st=d.st.find(s=>s.cut===cut), done=st&&st.pending<=0.004, cc=cat(x.catId)||{name:''};
         return `<div class="mov" data-id="${x.id}"><div class="ic">${x.g?'🧾':x.adj?'🔄':'💳'}</div><div class="t"><b>${esc(x.desc||cc.name)}</b><small>${dLabel(x.date)} · ${done?'<span class="paid">pagado ✓</span>':'se paga el '+dLabel(dueOf(c,cut))}</small></div><div class="amt">${q(x.amount)}</div></div>`}).join('')
         :`<div class="hint">${qq?'Nada coincide con tu búsqueda.':'Aún no hay compras con esta tarjeta.'}</div>`;
-      if(all.length>showN) h+=`<button class="btn sec2" data-more="${c.id}">Ver más</button>`;
+      if(mix.length>showN) h+=`<button class="btn sec2" data-more="${c.id}">Ver más</button>`;
     } else {
       h+=fut.length?fut.slice(0,6).map(s=>`<div class="kv"><div><b>Pagas el ${dLabel(s.due)}</b><small>Corte ${dLabel(s.cut)} · ${s.items.length?s.items.map(x=>esc(x.base||x.desc)).slice(0,3).join(', '):'fijos'}${s.items.length>3?'…':''}</small></div><b>${q(s.real+s.proj)}</b></div>`).join(''):'<div class="hint">No tienes cuotas ni cargos programados para los próximos cortes.</div>';
     }
@@ -958,6 +972,7 @@ function vTarjetas(){
   document.querySelectorAll('[data-sq]').forEach(e=>e.oninput=()=>{const id=e.dataset.sq;estTab[id+'_q']=e.value;clearTimeout(e._t);e._t=setTimeout(()=>{const p=e.selectionStart;render();const n=document.querySelector(`[data-sq="${id}"]`);if(n){n.focus();n.setSelectionRange(p,p)}},350)});
   document.querySelectorAll('.estado').forEach((box,k)=>{const c=S.cards[k];chipPick(box,'et',v=>{estTab[c.id]=v;render()})});
   document.querySelectorAll('.mov[data-id]').forEach(e=>e.onclick=()=>openAdd(S.movs.find(x=>x.id===e.dataset.id)));
+  document.querySelectorAll('.mov[data-pay]').forEach(e=>e.onclick=()=>openPayItem(e.dataset.pay));
 }
 
 /* ---------- Planear ---------- */
@@ -1396,7 +1411,7 @@ function openPay(c,abono){
     $('#cancel').onclick=closeSheet;
     $('#ok').onclick=()=>{const a=num($('#amt').value);if(!(a>0))return toast('Escribe el monto');
       if(a>d.owed+0.004&&!confirm(`Estás abonando ${q(a)} pero solo debes ${q(d.owed)}. El extra queda a tu favor. ¿Continuar?`))return;
-      S.pays.push({id:uid(),cardId:c.id,date:$('#date').value||T,amount:a});save();closeSheet();render();toast(`✓ Abono de ${q(a)} registrado`)};
+      S.pays.push({id:uid(),cardId:c.id,date:$('#date').value||T,amount:a,ts:new Date().toISOString()});save();closeSheet();render();toast(`✓ Abono de ${q(a)} registrado`)};
   },abono?'#amt':null);
 }
 
