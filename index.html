@@ -636,11 +636,11 @@ function parseSMS(text,ts){
   const t=String(text||''); const mA=t.match(/Q\.?\s*([\d,]+(?:\.\d{1,2})?)/i); if(!mA) return null;
   const amount=num(mA[1].replace(/,/g,'')); const low=t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
   const dir=/credito|deposito|abono a (tu|su) cuenta|acreditamos/.test(low)&&!/debito/.test(low)?'in':'out';
-  let date=apLocalDate(ts); const mD=t.match(/(\d{1,2})[-\/ ]([A-Za-zÁÉÍÓÚáéíóú]{3})/);
-  if(mD&&MES3[mD[2].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')]!==undefined){
-    const now=new Date(); let y=now.getFullYear(); const mo=MES3[mD[2].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')];
-    if(new Date(y,mo,+mD[1])>new Date(now.getTime()+864e5)) y--; date=isoOf(y,mo,+mD[1]);
-  }
+  let date=apLocalDate(ts);
+  const nm=x=>x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const mD=[...t.matchAll(/(?:^|[^\d.])(\d{1,2})[-\/]([A-Za-zÁÉÍÓÚáéíóú]{3})(?![A-Za-z])/g)].find(m=>MES3[nm(m[2])]!==undefined);
+  if(mD){const now=new Date(); let y=now.getFullYear(); const mo=MES3[nm(mD[2])];
+    if(new Date(y,mo,+mD[1])>new Date(now.getTime()+864e5)) y--; date=isoOf(y,mo,+mD[1]);}
   return {amount,dir,date};
 }
 function cleanMerchant(t){
